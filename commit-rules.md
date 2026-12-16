@@ -48,7 +48,7 @@ Padrão: `<tipo>(<escopo opcional>): <descrição curta>`
 **Regras:**
 - Inglês, imperativo, sem ponto final: `add`, `fix`, `remove`
 - Máximo 72 caracteres na primeira linha
-- **Nunca** adicione `Co-Authored-By:`
+- `Co-Authored-By:` é permitido (ex.: commits feitos com agentes de IA)
 
 **Exemplos:**
 

@@ -31,7 +31,7 @@ Fluxo obrigatório sempre que o usuário pedir uma **feature** ou um **fix**. Ne
 ## 5. Commit
 
 - Só faça commit **após os testes e o ok do usuário**.
-- Siga o [`commit-rules.md`](commit-rules.md) (Conventional Commits, em inglês) e **nunca** adicione `Co-Authored-By`.
+- Siga o [`commit-rules.md`](commit-rules.md) (Conventional Commits, em inglês).
 
 ## 6. Push
 
