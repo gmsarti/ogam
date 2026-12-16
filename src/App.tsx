@@ -4,13 +4,18 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
+  addSection,
+  createDailyNote,
   listProject,
   pickFolder,
   pickMarkdownFile,
   pickSavePath,
   readMarkdown,
+  readSections,
+  removeSection,
   writeMarkdown,
   type ProjectEntry,
+  type Section,
 } from "./documents";
 import { FormattingMenu } from "./FormattingMenu";
 import { toBrowserUrl } from "./links";
@@ -31,7 +36,22 @@ const LAST_PROJECT = "ogam.lastProject";
 
 interface Project {
   root: string;
+  sections: Section[];
   entries: ProjectEntry[];
+}
+
+function today(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+async function loadProject(root: string): Promise<Project> {
+  const [sections, entries] = await Promise.all([
+    readSections(root),
+    listProject(root),
+  ]);
+  return { root, sections, entries };
 }
 
 function App() {
@@ -86,8 +106,25 @@ function App() {
   }
 
   async function openProject(root: string) {
-    setProject({ root, entries: await listProject(root) });
+    setProject(await loadProject(root));
     localStorage.setItem(LAST_PROJECT, root);
+  }
+
+  async function changeSections(change: (root: string) => Promise<void>) {
+    if (project === null) return;
+    await change(project.root);
+    await openProject(project.root);
+  }
+
+  // With no folder given (the shortcut), uses the first Diário section.
+  async function openDailyNote(folder?: string) {
+    const target =
+      folder ?? project?.sections.find((s) => s.kind === "diario")?.folder;
+    if (project === null || target === undefined) return;
+    if (!(await confirmDiscard())) return;
+    const note = await createDailyNote(project.root, target, today());
+    await load(note);
+    await openProject(project.root);
   }
 
   async function openFolder() {
@@ -152,6 +189,10 @@ function App() {
       event.preventDefault();
       setSidebarOpen((open) => !open);
     }
+    if (key === "d" && event.shiftKey) {
+      event.preventDefault();
+      void run(() => openDailyNote());
+    }
     if (key === "s") {
       event.preventDefault();
       void run(() => saveFile(event.shiftKey));
@@ -167,11 +208,17 @@ function App() {
   useEffect(() => {
     const last = localStorage.getItem(LAST_PROJECT);
     if (last === null) return;
-    // A moved or deleted folder is forgotten quietly.
-    listProject(last).then(
-      (entries) => setProject({ root: last, entries }),
-      () => localStorage.removeItem(LAST_PROJECT),
-    );
+    // Forgotten so a moved folder doesn't fail on every start; the error is still shown.
+    loadProject(last).then(setProject, async (err: unknown) => {
+      localStorage.removeItem(LAST_PROJECT);
+      await message(
+        `Não foi possível reabrir o projeto ${last}: ${String(err)}`,
+        {
+          title: "Ogam",
+          kind: "error",
+        },
+      );
+    });
   }, []);
 
   useEffect(() => {
@@ -233,6 +280,18 @@ function App() {
           <Sidebar
             name={fileName(project.root)}
             entries={project.entries}
+            sections={project.sections}
+            onAddSection={(section) =>
+              void run(() =>
+                changeSections((root) => addSection(root, section)),
+              )
+            }
+            onRemoveSection={(folder) =>
+              void run(() =>
+                changeSections((root) => removeSection(root, folder)),
+              )
+            }
+            onDailyNote={(folder) => void run(() => openDailyNote(folder))}
             current={path}
             onOpen={(picked) => void run(() => openFromSidebar(picked))}
           />

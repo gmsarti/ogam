@@ -9,12 +9,16 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import * as documents from "./documents";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 
 vi.mock("./documents", () => ({
+  addSection: vi.fn(),
+  createDailyNote: vi.fn(),
   listProject: vi.fn(),
+  readSections: vi.fn(),
+  removeSection: vi.fn(),
   pickFolder: vi.fn(),
   pickMarkdownFile: vi.fn(),
   pickSavePath: vi.fn(),
@@ -37,8 +41,12 @@ const docs = vi.mocked(documents);
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  docs.readSections.mockResolvedValue([]);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 test("opens a Markdown file and saves it back unchanged", async () => {
   const user = userEvent.setup();
@@ -192,7 +200,7 @@ test("switching files from the sidebar keeps unsaved edits when declined", async
   expect(docs.readMarkdown).not.toHaveBeenCalled();
 });
 
-test("reopens the last project on start and forgets a missing one", async () => {
+test("reopens the last project on start; a missing one is reported and forgotten", async () => {
   localStorage.setItem("ogam.lastProject", "/livro");
   docs.listProject.mockResolvedValue(projectTree);
   const { unmount } = render(<App />);
@@ -205,6 +213,12 @@ test("reopens the last project on start and forgets a missing one", async () => 
   render(<App />);
   await waitFor(() =>
     expect(localStorage.getItem("ogam.lastProject")).toBeNull(),
+  );
+  await waitFor(() =>
+    expect(message).toHaveBeenCalledWith(
+      "Não foi possível reabrir o projeto /livro: Arquivo não encontrado.",
+      expect.anything(),
+    ),
   );
 });
 
@@ -221,4 +235,73 @@ test("saving a new file inside a project suggests the project folder and refresh
 
   await waitFor(() => expect(docs.listProject).toHaveBeenCalledTimes(2));
   expect(docs.pickSavePath).toHaveBeenCalledWith("/livro");
+});
+
+test("adding a section registers it and tags its folder", async () => {
+  const user = userEvent.setup();
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  render(<App />);
+
+  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
+  await user.click(within(sidebar).getByText("Adicionar seção"));
+  await user.selectOptions(
+    within(sidebar).getByRole("combobox", { name: "Tipo da seção" }),
+    "Livro",
+  );
+  await user.type(
+    within(sidebar).getByRole("textbox", { name: "Pasta da seção" }),
+    "capitulos",
+  );
+  docs.readSections.mockResolvedValue([{ folder: "capitulos", kind: "livro" }]);
+  await user.click(within(sidebar).getByRole("button", { name: "Adicionar" }));
+
+  expect(docs.addSection).toHaveBeenCalledWith("/livro", {
+    folder: "capitulos",
+    kind: "livro",
+  });
+  expect(
+    await within(sidebar).findByText("Livro", { selector: "span" }),
+  ).toBeTruthy();
+
+  docs.readSections.mockResolvedValue([]);
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Remover seção capitulos" }),
+  );
+  expect(docs.removeSection).toHaveBeenCalledWith("/livro", "capitulos");
+  await waitFor(() =>
+    expect(
+      within(sidebar).queryByText("Livro", { selector: "span" }),
+    ).toBeNull(),
+  );
+});
+
+test("Cmd+Shift+D opens today's entry in the first Diário section", async () => {
+  const user = userEvent.setup();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 5, 23, 30));
+  localStorage.setItem("ogam.lastProject", "/rpg");
+  docs.readSections.mockResolvedValue([
+    { folder: "mundo", kind: "verbete" },
+    { folder: "sessoes", kind: "diario" },
+  ]);
+  docs.listProject.mockResolvedValue([
+    { kind: "folder", name: "sessoes", path: "/rpg/sessoes", children: [] },
+  ]);
+  docs.createDailyNote.mockResolvedValue("/rpg/sessoes/2026-12-05.md");
+  docs.readMarkdown.mockResolvedValue("# 2026-12-05\n");
+  render(<App />);
+
+  await screen.findByRole("button", { name: "Entrada de hoje em sessoes" });
+  await user.keyboard("{Meta>}{Shift>}d{/Shift}{/Meta}");
+
+  expect(
+    await screen.findByRole("heading", { name: "2026-12-05" }),
+  ).toBeTruthy();
+  expect(docs.createDailyNote).toHaveBeenCalledWith(
+    "/rpg",
+    "sessoes",
+    "2026-12-05",
+  );
 });

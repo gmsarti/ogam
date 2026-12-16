@@ -10,6 +10,8 @@ pub enum AppError {
     NotFound,
     PermissionDenied,
     NotUtf8,
+    InvalidProject,
+    InvalidFolderName,
     Io,
 }
 
@@ -33,6 +35,8 @@ impl fmt::Display for AppError {
             Self::NotFound => "Arquivo não encontrado.",
             Self::PermissionDenied => "Sem permissão para acessar o arquivo.",
             Self::NotUtf8 => "O arquivo não é um texto UTF-8 válido.",
+            Self::InvalidProject => "O arquivo .ogam/project.json está inválido.",
+            Self::InvalidFolderName => "Nome de pasta inválido.",
             Self::Io => "Não foi possível acessar o arquivo.",
         };
         f.write_str(message)
