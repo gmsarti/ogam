@@ -1,5 +1,5 @@
 import { Editor } from "@tiptap/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import {
   editorExtensions,
   fromMarkdownFile,
@@ -33,12 +33,20 @@ const x = 1;
 Linha final.
 `;
 
+// Destroy editors so ProseMirror's DOM observer doesn't fire after jsdom teardown.
+const editors: Editor[] = [];
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+});
+
 function load(markdown: string): Editor {
-  return new Editor({
+  const editor = new Editor({
     extensions: editorExtensions,
     content: fromMarkdownFile(markdown),
     contentType: "markdown",
   });
+  editors.push(editor);
+  return editor;
 }
 
 test("supported Markdown survives a load/save round trip unchanged", () => {
