@@ -73,5 +73,4 @@ cd src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo test  
 
 - **Não use `any` no TypeScript** nem desabilite regras de ESLint/Clippy com comentários sem justificativa.
 - **Não acesse filesystem ou execute comandos de shell pelo frontend** — toda operação de disco, Git ou CLI de IA passa pelo backend em Rust.
-- **Não adicione `Co-Authored-By:`** nos commits.
 - **Não faça `git commit` ou `git push` sem autorização explícita.**
