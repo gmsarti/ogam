@@ -1,17 +1,43 @@
-# ADR 0003: Metadados, Perfis e Comentários Isolados em `.ogam/`
+# ADR 0003: Metadados, Seções e Comentários Isolados em `.ogam/`
 
-* **Status:** Aceito
+* **Status:** Aceito (revisado em 2026-12-16: perfis fixos substituídos por seções combináveis)
 * **Data:** 2026-12-16
 
 ## Contexto
-O aplicativo precisa suportar perfis opinativos de projeto (Ficção, Diário Dev, Acadêmico), ordenação manual de arquivos e comentários estilo Google Docs (balões flutuantes) sem poluir os arquivos `.md` com marcações proprietárias.
+O aplicativo precisa organizar projetos de naturezas diferentes (diário, ficção, pesquisa, worldbuilding, trabalhos manuais), permitir ordenação manual de arquivos e comentários estilo Google Docs (balões flutuantes) sem poluir os arquivos `.md` com marcações proprietárias.
+
+A primeira versão desta decisão previa perfis fixos por projeto (Diário Dev, Ficção, Acadêmico, Livre). Na prática, projetos reais misturam formas de trabalho: uma campanha de RPG tem um mundo (verbetes) e sessões (entradas datadas); uma dissertação tem fontes (fichamentos) e um texto em capítulos (livro). Um perfil único por projeto não representa isso, e um perfil por assunto faria a lista crescer sem fim.
 
 ## Decisão
-Armazenar todos os metadados do projeto em uma pasta oculta `.ogam/` na raiz do projeto (versionada no Git junto com os textos):
-* `.ogam/project.json`: Define o perfil ativo, seções customizadas da barra lateral e a ordem manual dos arquivos.
+Um projeto é organizado em **seções combináveis**. Cada seção é uma pasta na raiz do projeto com um **tipo**, que define o comportamento do app para ela. Os tipos seguem a forma do trabalho, não o assunto:
+
+| Tipo (`kind`) | Forma |
+|---|---|
+| `diario` | Entradas datadas (`AAAA-MM-DD.md`) |
+| `livro` | Partes em sequência, com ordem manual |
+| `verbete` | Entradas interligadas, sem ordem |
+| `projeto` | Trabalhos práticos, um por pasta |
+| `fichamento` | Fontes, anotações e textos em produção |
+
+Todos os metadados do projeto ficam em uma pasta oculta `.ogam/` na raiz do projeto (versionada no Git junto com os textos):
+* `.ogam/project.json`: as seções do projeto e a ordem manual dos arquivos. Exemplo:
+  ```json
+  {
+    "version": 1,
+    "sections": [
+      { "folder": "mundo", "kind": "verbete" },
+      { "folder": "sessoes", "kind": "diario" }
+    ]
+  }
+  ```
 * `.ogam/comments.json`: Armazena os comentários, timestamps, status (aberto/resolvido) e a âncora (arquivo + trecho/hash do bloco).
 * `assets/`: Pasta padrão na raiz do projeto para imagens inseridas nos documentos.
 
+Regras:
+* Abrir uma pasta não grava nada nela; `.ogam/` só é criada quando o usuário adiciona a primeira seção.
+* Adicionar uma seção cria a pasta se ela não existir; remover uma seção só tira o registro e nunca apaga a pasta.
+* Campos desconhecidos do `project.json` são preservados ao regravá-lo, e um `project.json` inválido nunca é sobrescrito.
+
 ## Consequências
-* **Positivas:** Arquivos `.md` permanecem 100% portáveis; comentários e ordem manual sincronizam automaticamente entre dispositivos via Git.
-* **Negativas:** Se um arquivo `.md` for editado externamente e um trecho comentado for alterado, o app precisará de uma lógica de fallback (*fuzzy match*) para reancorar o comentário.
+* **Positivas:** Arquivos `.md` permanecem 100% portáveis; comentários, seções e ordem manual sincronizam automaticamente entre dispositivos via Git. Novos usos cabem combinando tipos existentes, sem criar perfis novos.
+* **Negativas:** Se um arquivo `.md` for editado externamente e um trecho comentado for alterado, o app precisará de uma lógica de fallback (*fuzzy match*) para reancorar o comentário. Montar um projeto exige escolher as seções; predefinições (conjuntos prontos de seções) podem ser adicionadas depois para reduzir esse passo.

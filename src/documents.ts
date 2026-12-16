@@ -38,3 +38,40 @@ export async function writeMarkdown(
 ): Promise<void> {
   await invoke("write_markdown", { path, content });
 }
+
+export type SectionKind =
+  "diario" | "livro" | "verbete" | "projeto" | "fichamento";
+
+export interface Section {
+  folder: string;
+  kind: SectionKind;
+}
+
+export function readSections(root: string): Promise<Section[]> {
+  return invoke<Section[]>("read_sections", { root });
+}
+
+export async function addSection(
+  root: string,
+  section: Section,
+): Promise<void> {
+  await invoke("add_section", { root, section });
+}
+
+export async function removeSection(
+  root: string,
+  folder: string,
+): Promise<void> {
+  await invoke("remove_section", { root, folder });
+}
+
+/** Opens `<folder>/<date>.md`, creating it with a title if it doesn't exist. */
+export async function createDailyNote(
+  root: string,
+  folder: string,
+  date: string,
+): Promise<string> {
+  const path = await join(root, folder, `${date}.md`);
+  await invoke("create_markdown", { path, content: `# ${date}\n` });
+  return path;
+}

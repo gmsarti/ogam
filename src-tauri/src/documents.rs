@@ -1,7 +1,7 @@
 use crate::error::AppError;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn is_markdown(path: &Path) -> bool {
     path.extension()
@@ -25,7 +25,30 @@ pub fn read(path: &Path) -> Result<String, AppError> {
 /// so a failed write never leaves a half-written document.
 pub fn write(path: &Path, content: &str) -> Result<(), AppError> {
     ensure_markdown(path)?;
-    let tmp = path.with_extension("md.ogam-tmp");
+    write_atomic(path, content)
+}
+
+/// Creates a `.md` file with `content`, creating its folder if needed.
+/// An existing file is left untouched.
+pub fn create(path: &Path, content: &str) -> Result<(), AppError> {
+    ensure_markdown(path)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|err| AppError::from_io(parent, err))?;
+    }
+    let result = File::create_new(path).and_then(|mut file| {
+        file.write_all(content.as_bytes())?;
+        file.sync_all()
+    });
+    match result {
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        other => other.map_err(|err| AppError::from_io(path, err)),
+    }
+}
+
+pub fn write_atomic(path: &Path, content: &str) -> Result<(), AppError> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".ogam-tmp");
+    let tmp = PathBuf::from(tmp);
     let result = write_synced(&tmp, content).and_then(|()| fs::rename(&tmp, path));
     if let Err(err) = result {
         let _ = fs::remove_file(&tmp);
@@ -97,5 +120,15 @@ mod tests {
         fs::create_dir(path.with_extension("md.ogam-tmp")).unwrap();
         assert!(write(&path, "new").is_err());
         assert_eq!(read(&path).unwrap(), "original");
+    }
+
+    #[test]
+    fn create_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("diario/2026-12-16.md");
+        create(&path, "# 2026-12-16\n").unwrap();
+        fs::write(&path, "editado").unwrap();
+        create(&path, "# 2026-12-16\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "editado");
     }
 }
