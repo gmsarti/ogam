@@ -14,3 +14,20 @@ src-tauri/target/
 .DS_Store
 Thumbs.db
 
+
+# Logs, cobertura e caches de ferramentas
+*.log
+coverage/
+*.tsbuildinfo
+
+# Editores (mantém apenas recomendações de extensões)
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Segredos e configurações locais de agentes
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.claude/settings.local.json

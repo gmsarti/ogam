@@ -1,0 +1,2 @@
+# LF no repositório para todos os textos (Prettier e rustfmt esperam LF)
+* text=auto eol=lf
