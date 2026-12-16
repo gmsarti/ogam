@@ -1,17 +1,25 @@
 import { Editor } from "@tiptap/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import {
   editorExtensions,
   fromMarkdownFile,
   toMarkdownFile,
 } from "./markdown-editor";
 
+// Destroy editors so ProseMirror's DOM observer doesn't fire after jsdom teardown.
+const editors: Editor[] = [];
+afterEach(() => {
+  for (const e of editors.splice(0)) e.destroy();
+});
+
 function load(markdown: string): Editor {
-  return new Editor({
+  const editor = new Editor({
     extensions: editorExtensions,
     content: fromMarkdownFile(markdown),
     contentType: "markdown",
   });
+  editors.push(editor);
+  return editor;
 }
 
 // "Veja url fim": paragraph starts at 1, so "url" spans 6..9.

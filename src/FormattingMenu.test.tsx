@@ -5,7 +5,12 @@ import { afterEach, expect, test } from "vitest";
 import { FormattingMenu } from "./FormattingMenu";
 import { editorExtensions, toMarkdownFile } from "./markdown-editor";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // Destroy editors so ProseMirror's DOM observer doesn't fire after jsdom teardown.
+  for (const e of editors.splice(0)) e.destroy();
+});
+const editors: Editor[] = [];
 
 function renderWithSelection(markdown: string): Editor {
   const editor = new Editor({
@@ -13,6 +18,7 @@ function renderWithSelection(markdown: string): Editor {
     content: markdown,
     contentType: "markdown",
   });
+  editors.push(editor);
   render(
     <>
       <EditorContent editor={editor} />
