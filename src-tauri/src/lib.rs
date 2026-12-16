@@ -1,15 +1,28 @@
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    if let Err(err) = tauri::Builder::default().run(tauri::generate_context!()) {
-        eprintln!("Ogam failed to start: {err}");
-        std::process::exit(1);
-    }
+mod documents;
+mod error;
+
+use error::AppError;
+use std::path::PathBuf;
+
+#[tauri::command]
+async fn read_markdown(path: PathBuf) -> Result<String, AppError> {
+    documents::read(&path)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_harness_runs() {
-        assert_eq!(1 + 1, 2);
+#[tauri::command]
+async fn write_markdown(path: PathBuf, content: String) -> Result<(), AppError> {
+    documents::write(&path, &content)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![read_markdown, write_markdown])
+        .run(tauri::generate_context!());
+    if let Err(err) = result {
+        eprintln!("Ogam failed to start: {err}");
+        std::process::exit(1);
     }
 }
