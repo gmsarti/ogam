@@ -1,12 +1,21 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import * as documents from "./documents";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 
 vi.mock("./documents", () => ({
+  listProject: vi.fn(),
+  pickFolder: vi.fn(),
   pickMarkdownFile: vi.fn(),
   pickSavePath: vi.fn(),
   readMarkdown: vi.fn(),
@@ -25,7 +34,10 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 const docs = vi.mocked(documents);
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+});
 afterEach(cleanup);
 
 test("opens a Markdown file and saves it back unchanged", async () => {
@@ -127,4 +139,86 @@ test("plain click on a link does not open it", async () => {
   await user.click(screen.getByRole("button", { name: "Abrir" }));
   fireEvent.mouseDown(await screen.findByRole("link", { name: "url" }));
   expect(openUrl).not.toHaveBeenCalled();
+});
+
+const projectTree: documents.ProjectEntry[] = [
+  {
+    kind: "folder",
+    name: "capitulos",
+    path: "/livro/capitulos",
+    children: [{ kind: "file", name: "um.md", path: "/livro/capitulos/um.md" }],
+  },
+  { kind: "file", name: "ideias.md", path: "/livro/ideias.md" },
+];
+
+test("opening a folder lists it and opens files from the sidebar", async () => {
+  const user = userEvent.setup();
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  render(<App />);
+
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
+  const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
+  expect(within(sidebar).getByText("livro")).toBeTruthy();
+  expect(localStorage.getItem("ogam.lastProject")).toBe("/livro");
+
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  expect(await screen.findByRole("heading", { name: "Um" })).toBeTruthy();
+  expect(docs.readMarkdown).toHaveBeenCalledWith("/livro/capitulos/um.md");
+  expect(
+    within(sidebar)
+      .getByRole("button", { name: "um" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+
+  await user.keyboard("{Meta>}\\{/Meta}");
+  expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
+});
+
+test("switching files from the sidebar keeps unsaved edits when declined", async () => {
+  const user = userEvent.setup();
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  vi.mocked(ask).mockResolvedValue(false);
+  render(<App />);
+
+  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await user.click(screen.getByRole("textbox", { name: "Editor" }));
+  await user.keyboard("rascunho");
+  await user.click(await screen.findByRole("button", { name: "ideias" }));
+
+  expect(ask).toHaveBeenCalled();
+  expect(docs.readMarkdown).not.toHaveBeenCalled();
+});
+
+test("reopens the last project on start and forgets a missing one", async () => {
+  localStorage.setItem("ogam.lastProject", "/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  const { unmount } = render(<App />);
+  expect(
+    await screen.findByRole("navigation", { name: "Projeto" }),
+  ).toBeTruthy();
+  unmount();
+
+  docs.listProject.mockRejectedValue("Arquivo não encontrado.");
+  render(<App />);
+  await waitFor(() =>
+    expect(localStorage.getItem("ogam.lastProject")).toBeNull(),
+  );
+});
+
+test("saving a new file inside a project suggests the project folder and refreshes the tree", async () => {
+  const user = userEvent.setup();
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.pickSavePath.mockResolvedValue("/livro/nova.md");
+  render(<App />);
+
+  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await screen.findByRole("navigation", { name: "Projeto" });
+  await user.keyboard("{Meta>}s{/Meta}");
+
+  await waitFor(() => expect(docs.listProject).toHaveBeenCalledTimes(2));
+  expect(docs.pickSavePath).toHaveBeenCalledWith("/livro");
 });

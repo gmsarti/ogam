@@ -4,13 +4,17 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
+  listProject,
+  pickFolder,
   pickMarkdownFile,
   pickSavePath,
   readMarkdown,
   writeMarkdown,
+  type ProjectEntry,
 } from "./documents";
 import { FormattingMenu } from "./FormattingMenu";
 import { toBrowserUrl } from "./links";
+import { Sidebar } from "./Sidebar";
 import {
   editorExtensions,
   fromMarkdownFile,
@@ -22,8 +26,18 @@ function fileName(path: string | null): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+// shortcut: localStorage in the app's webview data, upgrade to a recent-projects list in 2.2
+const LAST_PROJECT = "ogam.lastProject";
+
+interface Project {
+  root: string;
+  entries: ProjectEntry[];
+}
+
 function App() {
   const [path, setPath] = useState<string | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dirty, setDirty] = useState(false);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
   const savedMarkdown = useRef("\n");
@@ -63,6 +77,25 @@ function App() {
     if (!(await confirmDiscard())) return;
     const picked = await pickMarkdownFile();
     if (picked === null) return;
+    await load(picked);
+  }
+
+  async function openFromSidebar(picked: string) {
+    if (picked === path || !(await confirmDiscard())) return;
+    await load(picked);
+  }
+
+  async function openProject(root: string) {
+    setProject({ root, entries: await listProject(root) });
+    localStorage.setItem(LAST_PROJECT, root);
+  }
+
+  async function openFolder() {
+    const picked = await pickFolder();
+    if (picked !== null) await openProject(picked);
+  }
+
+  async function load(picked: string) {
     const content = await readMarkdown(picked);
     editor.commands.setContent(fromMarkdownFile(content), {
       contentType: "markdown",
@@ -82,7 +115,10 @@ function App() {
   }
 
   async function saveFile(saveAs: boolean) {
-    const target = saveAs || path === null ? await pickSavePath() : path;
+    const target =
+      saveAs || path === null
+        ? await pickSavePath(project?.root ?? null)
+        : path;
     if (target === null) return;
     const content = toMarkdownFile(editor);
     await writeMarkdown(target, content);
@@ -90,6 +126,7 @@ function App() {
     setPath(target);
     // Edits typed while the write was in flight keep the document dirty.
     setDirty(toMarkdownFile(editor) !== content);
+    if (project !== null) await openProject(project.root);
   }
 
   async function run(action: () => Promise<void>) {
@@ -109,7 +146,11 @@ function App() {
     }
     if (key === "o") {
       event.preventDefault();
-      void run(openFile);
+      void run(event.shiftKey ? openFolder : openFile);
+    }
+    if (key === "\\") {
+      event.preventDefault();
+      setSidebarOpen((open) => !open);
     }
     if (key === "s") {
       event.preventDefault();
@@ -122,6 +163,16 @@ function App() {
       if (!(await confirmDiscard())) event.preventDefault();
     },
   );
+
+  useEffect(() => {
+    const last = localStorage.getItem(LAST_PROJECT);
+    if (last === null) return;
+    // A moved or deleted folder is forgotten quietly.
+    listProject(last).then(
+      (entries) => setProject({ root: last, entries }),
+      () => localStorage.removeItem(LAST_PROJECT),
+    );
+  }, []);
 
   useEffect(() => {
     window.addEventListener("keydown", onKeyDown);
@@ -163,6 +214,13 @@ function App() {
           </button>
           <button
             type="button"
+            onClick={() => void run(openFolder)}
+            className="hover:text-ink"
+          >
+            Abrir pasta
+          </button>
+          <button
+            type="button"
             onClick={() => void run(() => saveFile(false))}
             className="hover:text-ink"
           >
@@ -170,13 +228,23 @@ function App() {
           </button>
         </div>
       </header>
-      <main className="flex-1 overflow-y-auto">
-        <EditorContent
-          editor={editor}
-          className="mx-auto max-w-3xl px-8 py-12"
-        />
-        <FormattingMenu editor={editor} />
-      </main>
+      <div className="flex min-h-0 flex-1">
+        {project !== null && sidebarOpen && (
+          <Sidebar
+            name={fileName(project.root)}
+            entries={project.entries}
+            current={path}
+            onOpen={(picked) => void run(() => openFromSidebar(picked))}
+          />
+        )}
+        <main className="flex-1 overflow-y-auto">
+          <EditorContent
+            editor={editor}
+            className="mx-auto max-w-3xl px-8 py-12"
+          />
+          <FormattingMenu editor={editor} />
+        </main>
+      </div>
     </div>
   );
 }

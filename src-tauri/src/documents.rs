@@ -3,11 +3,13 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
+pub fn is_markdown(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
 fn ensure_markdown(path: &Path) -> Result<(), AppError> {
-    let is_markdown = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    if is_markdown {
+    if is_markdown(path) {
         Ok(())
     } else {
         Err(AppError::NotMarkdown)
