@@ -1,0 +1,1 @@
+Leia e siga integralmente as instruções em [`AGENTS.md`](AGENTS.md), [`implementation-rules.md`](implementation-rules.md) e [`commit-rules.md`](commit-rules.md) antes de planejar ou modificar qualquer arquivo.

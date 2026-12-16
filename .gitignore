@@ -1,0 +1,16 @@
+# Dependências e builds
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+
+# Tauri / ambiente local
+*.local
+.env
+.env.*
+
+# Arquivos de sistema e metadados Windows/WSL/macOS
+*:Zone.Identifier
+.DS_Store
+Thumbs.db
+
