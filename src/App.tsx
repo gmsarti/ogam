@@ -26,10 +26,13 @@ import {
 } from "./documents";
 import { quoteSelection } from "./comments";
 import { CommentsMargin, type Draft } from "./CommentsMargin";
+import { setAppMenu } from "./context-menu";
 import { FormattingMenu } from "./FormattingMenu";
+import { FileIcon, Logo, MarginIcon, SearchIcon, SidebarIcon } from "./icons";
 import { Palette, type PaletteCommand } from "./Palette";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
+import { StatusBar } from "./StatusBar";
 import {
   editorExtensions,
   fromMarkdownFile,
@@ -45,6 +48,9 @@ function within(path: string | null, entry: string): path is string {
       path.startsWith(`${entry}\\`))
   );
 }
+
+const iconButton =
+  "rounded p-1 text-muted hover:bg-line hover:text-ink aria-pressed:text-ink";
 
 function fileName(path: string | null): string {
   if (path === null) return "Sem título";
@@ -101,6 +107,7 @@ function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
@@ -266,10 +273,26 @@ function App() {
   const commentRoot =
     project !== null && within(path, project.root) ? project.root : null;
 
+  const showSidebar = project !== null && sidebarOpen;
+  // project / folders / file, without the .md
+  const crumbs = [
+    ...(commentRoot !== null && project !== null && path !== null
+      ? [
+          fileName(project.root),
+          ...path
+            .slice(project.root.length + 1)
+            .split(/[\\/]/)
+            .slice(0, -1),
+        ]
+      : []),
+    fileName(path).replace(/\.md$/i, ""),
+  ];
+
   function startComment() {
     const quote = quoteSelection(editor.state);
     if (commentRoot === null || quote.quote.trim() === "") return;
     setDraft({ ...quote, at: editor.state.selection.from });
+    setCommentsOpen(true);
   }
 
   async function saveFile(saveAs: boolean) {
@@ -369,6 +392,31 @@ function App() {
     });
   }, []);
 
+  const onAppMenu = useEffectEvent(
+    (action: "new" | "open" | "folder" | "save" | "save-as") => {
+      if (action === "new") void run(newFile);
+      if (action === "open") void run(openFile);
+      if (action === "folder") void run(openFolder);
+      if (action === "save" || action === "save-as")
+        void run(() => saveFile(action === "save-as"));
+    },
+  );
+
+  useEffect(() => {
+    // Shortcuts stay in onKeyDown; the menu only lists the actions.
+    setAppMenu([
+      { text: "Novo documento", action: () => onAppMenu("new") },
+      { text: "Abrir…", action: () => onAppMenu("open") },
+      { text: "Abrir pasta…", action: () => onAppMenu("folder") },
+      "separator",
+      { text: "Salvar", action: () => onAppMenu("save") },
+      { text: "Salvar como…", action: () => onAppMenu("save-as") },
+    ]).catch((err: unknown) => {
+      // The default menu stays; nothing is lost.
+      console.error("app menu", err);
+    });
+  }, []);
+
   useEffect(() => {
     window.addEventListener("keydown", onKeyDown);
     const unlisten = getCurrentWindow().onCloseRequested(onCloseRequested);
@@ -380,61 +428,72 @@ function App() {
 
   return (
     <div className="flex h-screen flex-col bg-canvas text-ink">
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2 text-sm">
-        <span className="font-medium">
-          {fileName(path)}
-          {dirty && (
-            <span
-              aria-label="Alterações não salvas"
-              className="ml-1 text-accent"
+      <header
+        data-tauri-drag-region
+        className="flex h-11 shrink-0 items-center border-b border-line bg-surface text-sm select-none"
+      >
+        {/* pl-24 clears the macOS traffic lights over the overlay title bar. */}
+        <div
+          data-tauri-drag-region
+          className={`flex h-full shrink-0 items-center gap-2 pr-2 pl-24 ${showSidebar ? "w-64 border-r border-line" : ""}`}
+        >
+          <Logo />
+          <span className="font-semibold">Ogam</span>
+          {project !== null && (
+            <button
+              type="button"
+              aria-label={
+                sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"
+              }
+              aria-pressed={sidebarOpen}
+              onClick={() => setSidebarOpen((open) => !open)}
+              className={`${showSidebar ? "ml-auto" : "ml-2"} ${iconButton}`}
             >
-              ●
-            </span>
+              <SidebarIcon />
+            </button>
           )}
-        </span>
-        <div className="ml-auto flex gap-2 text-muted">
+        </div>
+        <div
+          data-tauri-drag-region
+          className="flex h-full min-w-0 flex-1 items-center gap-3 px-3"
+        >
+          <span className="flex min-w-0 items-center gap-2 rounded-md bg-line/60 px-2.5 py-1">
+            <FileIcon className="size-3.5 text-muted" />
+            <span className="truncate">{fileName(path)}</span>
+            {dirty && (
+              <span aria-label="Alterações não salvas" className="text-accent">
+                ●
+              </span>
+            )}
+          </span>
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="hover:text-ink"
+            className="flex items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-line hover:text-ink"
           >
-            Ir para arquivo…{" "}
-            <kbd aria-hidden="true" className="rounded bg-line px-1 text-xs">
+            <SearchIcon className="size-3.5" />
+            <kbd aria-hidden="true" className="text-xs">
               ⌘P
             </kbd>
+            Ir para arquivo…
           </button>
-          <button
-            type="button"
-            onClick={() => void run(newFile)}
-            className="hover:text-ink"
-          >
-            Novo
-          </button>
-          <button
-            type="button"
-            onClick={() => void run(openFile)}
-            className="hover:text-ink"
-          >
-            Abrir
-          </button>
-          <button
-            type="button"
-            onClick={() => void run(openFolder)}
-            className="hover:text-ink"
-          >
-            Abrir pasta
-          </button>
-          <button
-            type="button"
-            onClick={() => void run(() => saveFile(false))}
-            className="hover:text-ink"
-          >
-            Salvar
-          </button>
+          {commentRoot !== null && (
+            <button
+              type="button"
+              aria-label={
+                commentsOpen ? "Ocultar comentários" : "Mostrar comentários"
+              }
+              aria-pressed={commentsOpen}
+              onClick={() => setCommentsOpen((open) => !open)}
+              className={`ml-auto ${iconButton}`}
+            >
+              <MarginIcon />
+            </button>
+          )}
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        {project !== null && sidebarOpen && (
+        {showSidebar && (
           <Sidebar
             root={project.root}
             name={fileName(project.root)}
@@ -450,7 +509,7 @@ function App() {
               editor={editor}
               className="max-w-3xl min-w-0 flex-1 px-8 py-12"
             />
-            {commentRoot !== null && (
+            {commentRoot !== null && commentsOpen && (
               <CommentsMargin
                 key={path}
                 editor={editor}
@@ -468,6 +527,7 @@ function App() {
           />
         </main>
       </div>
+      <StatusBar editor={editor} crumbs={crumbs} dirty={dirty} />
       {paletteOpen && (
         <Palette
           root={project?.root ?? null}

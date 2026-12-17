@@ -3,6 +3,8 @@
 ## Identidade Visual
 * **Estilo:** Técnico, limpo e focado em leitura/escrita (inspirado em Linear e Obsidian).
 * **Símbolo:** Árvore geométrica minimalista (referência ao alfabeto Ogham).
+* **Tipografia:** Inter (variável), empacotada no app.
+* **Ícones:** SVG próprios em `src/icons.tsx` (traço de 1,75 sobre grade de 24, cor do texto); sem biblioteca de ícones.
 
 ## Paleta de Cores (Dark Mode Padrão)
 * **Fundo principal (Editor):** `#121316`

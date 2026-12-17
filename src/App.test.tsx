@@ -47,7 +47,10 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(),
   revealItemInDir: vi.fn(),
 }));
-vi.mock("./context-menu", () => ({ showMenu: vi.fn() }));
+vi.mock("./context-menu", () => ({
+  showMenu: vi.fn(),
+  setAppMenu: vi.fn(() => Promise.resolve()),
+}));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     onCloseRequested: () => Promise.resolve(() => {}),
@@ -73,11 +76,11 @@ test("opens a Markdown file and saves it back unchanged", async () => {
   docs.readMarkdown.mockResolvedValue("# Capítulo\n\nTexto **forte**.\n");
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await user.keyboard("{Meta>}o{/Meta}");
   expect(await screen.findByRole("heading", { name: "Capítulo" })).toBeTruthy();
   expect(screen.getByText("capitulo.md")).toBeTruthy();
 
-  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() =>
     expect(docs.writeMarkdown).toHaveBeenCalledWith(
       "/notes/capitulo.md",
@@ -116,11 +119,15 @@ test("New clears the document and forgets the file path", async () => {
   docs.pickSavePath.mockResolvedValue(null);
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await user.keyboard("{Meta>}o{/Meta}");
   await screen.findByRole("heading", { name: "Capítulo" });
   await user.keyboard("{Meta>}n{/Meta}");
 
-  await waitFor(() => expect(screen.getByText("Sem título")).toBeTruthy());
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("banner")).getByText("Sem título"),
+    ).toBeTruthy(),
+  );
   expect(screen.queryByRole("heading", { name: "Capítulo" })).toBeNull();
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() => expect(docs.pickSavePath).toHaveBeenCalled());
@@ -133,9 +140,9 @@ test("opening a file with frontmatter saves it back intact", async () => {
   docs.readMarkdown.mockResolvedValue(file);
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await user.keyboard("{Meta>}o{/Meta}");
   await screen.findByText("title: Capítulo");
-  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() =>
     expect(docs.writeMarkdown).toHaveBeenCalledWith("/notes/capitulo.md", file),
   );
@@ -147,7 +154,7 @@ test("Cmd+click on a link opens it in the browser without revealing it", async (
   docs.readMarkdown.mockResolvedValue("Veja [url](www.asd.com) fim\n");
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await user.keyboard("{Meta>}o{/Meta}");
   const link = await screen.findByRole("link", { name: "url" });
   fireEvent.mouseDown(link, { metaKey: true });
 
@@ -163,7 +170,7 @@ test("plain click on a link does not open it", async () => {
   docs.readMarkdown.mockResolvedValue("Veja [url](www.asd.com) fim\n");
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await user.keyboard("{Meta>}o{/Meta}");
   fireEvent.mouseDown(await screen.findByRole("link", { name: "url" }));
   expect(openUrl).not.toHaveBeenCalled();
 });
@@ -210,7 +217,7 @@ test("switching files from the sidebar keeps unsaved edits when declined", async
   vi.mocked(ask).mockResolvedValue(false);
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   await user.click(screen.getByRole("textbox", { name: "Editor" }));
   await user.keyboard("rascunho");
   await user.click(await screen.findByRole("button", { name: "ideias" }));
@@ -248,7 +255,7 @@ test("saving a new file inside a project suggests the project folder and refresh
   docs.pickSavePath.mockResolvedValue("/livro/nova.md");
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   await screen.findByRole("navigation", { name: "Projeto" });
   await user.keyboard("{Meta>}s{/Meta}");
 
@@ -262,7 +269,7 @@ test("adding a section registers it and tags its folder", async () => {
   docs.listProject.mockResolvedValue(projectTree);
   render(<App />);
 
-  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
   await user.click(within(sidebar).getByText("Adicionar seção"));
   await user.selectOptions(
@@ -343,7 +350,7 @@ async function openTestProject() {
   docs.pickFolder.mockResolvedValue("/livro");
   docs.listProject.mockResolvedValue(projectTree);
   render(<App />);
-  await userEvent.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await userEvent.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   return screen.findByRole("navigation", { name: "Projeto" });
 }
 
@@ -390,7 +397,9 @@ test("moving the open file to the trash asks first and clears the editor", async
   await waitFor(() =>
     expect(docs.trashEntry).toHaveBeenCalledWith("/livro", "/livro/ideias.md"),
   );
-  expect(await screen.findByText("Sem título")).toBeTruthy();
+  expect(
+    await within(screen.getByRole("banner")).findByText("Sem título"),
+  ).toBeTruthy();
 });
 
 test("creating a file inside a folder opens it", async () => {
@@ -503,7 +512,7 @@ test("a Livro shows its manual order and reorders from the menu", async () => {
     },
   ]);
   render(<App />);
-  await userEvent.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await userEvent.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
   await within(sidebar).findByRole("button", { name: "dois" });
 
@@ -592,7 +601,7 @@ async function openProjectFile(markdown: string): Promise<Editor> {
   docs.listProject.mockResolvedValue(projectTree);
   docs.readMarkdown.mockResolvedValue(markdown);
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   await user.click(await screen.findByRole("button", { name: "um" }));
   await waitFor(() =>
     expect(docs.readComments).toHaveBeenCalledWith(
@@ -672,7 +681,7 @@ test("comments are disabled outside a project", async () => {
   docs.pickMarkdownFile.mockResolvedValue("/notas/solta.md");
   docs.readMarkdown.mockResolvedValue("Texto solto.\n");
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await user.keyboard("{Meta>}o{/Meta}");
   await screen.findByText("Texto solto.");
 
   const dom = screen.getByRole("textbox", { name: "Editor" });
@@ -688,4 +697,19 @@ test("comments are disabled outside a project", async () => {
   expect(
     screen.queryByRole("complementary", { name: "Comentários" }),
   ).toBeNull();
+});
+
+test("the status bar shows the path and counts words and characters", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n\nTexto forte aqui.\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  const status = screen.getByRole("contentinfo");
+  expect(
+    within(status).getByRole("navigation", { name: "Caminho" }).textContent,
+  ).toBe("livro/capitulos/um");
+  expect(within(status).getByText("4 palavras")).toBeTruthy();
+  expect(within(status).getByText("19 caracteres")).toBeTruthy();
 });

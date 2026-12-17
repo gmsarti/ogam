@@ -67,6 +67,8 @@ O **Ogam** é um aplicativo de leitura, escrita e edição de textos **offline e
 * **Etapa 0 (Fundação & CI):** Monorepo Tauri v2 + TS strict + Rust + GitHub Actions travando PRs com erro de lint/tipo/segurança.
 * **Etapa 1 (Editor Isolado):** Abrir, editar e salvar `.md` isolados com TipTap e Bubble Menu.
 * **Etapa 2 (Projetos & Comentários):** Seções combináveis, ordenação manual, busca `Ctrl+P` e balões de comentário.
+  * Entregue em partes: 2.1 projetos, 2.2 seções, 2.3 ações na barra lateral, 2.4 ordem manual, 2.5 paleta `Cmd+P`, 2.6 comentários e **2.7 visual**.
+  * **2.7 (Visual):** aproxima a interface dos mockups em `docs/mockups/` e do `docs/design-system.md` (estrutura da janela, barra lateral, tipografia do editor, barra de status e tela inicial com projetos recentes), sem novas funcionalidades. Abas, botão Sincronizar, Tags e Configurações ficam para quando suas funcionalidades existirem.
 * **Etapa 3 (Sync & Conflitos):** Notebook Linux (SSH + Tailscale + bare repo), botão Sincronizar e tela de conflitos.
 * **Etapa 4 (Agentes de IA):** Integração CLI (Claude Code / Gemini CLI), API opcional e diff visual.
 * **Etapa 5 (Multiplataforma & Android):** Builds automáticos no GitHub Releases (Win/Mac/Linux) e APK Android.
