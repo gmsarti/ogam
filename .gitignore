@@ -31,3 +31,4 @@ coverage/
 id_rsa*
 id_ed25519*
 .claude/settings.local.json
+.claude/worktrees/

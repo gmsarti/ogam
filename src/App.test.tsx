@@ -515,3 +515,67 @@ test("a Livro shows its manual order and reorders from the menu", async () => {
     ]),
   );
 });
+
+test("Cmd+P finds a file by name and opens it with Enter", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  await openTestProject();
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  const dialog = screen.getByRole("dialog", { name: "Paleta" });
+  const input = within(dialog).getByRole("combobox");
+  expect(document.activeElement).toBe(input);
+  await user.type(input, "UM{Enter}");
+
+  expect(await screen.findByRole("heading", { name: "Um" })).toBeTruthy();
+  expect(docs.readMarkdown).toHaveBeenCalledWith("/livro/capitulos/um.md");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the palette runs commands and closes with Esc", async () => {
+  const user = userEvent.setup();
+  await openTestProject();
+
+  await user.click(screen.getByRole("button", { name: "Ir para arquivo…" }));
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    "barra lateral",
+  );
+  const options = within(
+    screen.getByRole("listbox", { name: "Resultados" }),
+  ).getAllByRole("option");
+  expect(options.map((o) => o.textContent)).toEqual([
+    "Mostrar/ocultar barra lateral",
+  ]);
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Editor");
+});
+
+test("the palette lists recently opened files first", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Ideias\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByRole("heading", { name: "Ideias" });
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  const options = within(
+    screen.getByRole("listbox", { name: "Resultados" }),
+  ).getAllByRole("option");
+  expect(options[0].textContent).toBe("ideias");
+  expect(options[0].getAttribute("aria-selected")).toBe("true");
+  expect(options[1].textContent).toBe("umcapitulos");
+  expect(screen.getByText("Recentes")).toBeTruthy();
+
+  await user.keyboard("{ArrowUp}");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("option", {
+      name: "Mostrar/ocultar barra lateral",
+    }).ariaSelected,
+  ).toBe("true");
+});

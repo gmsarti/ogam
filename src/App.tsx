@@ -25,6 +25,7 @@ import {
   type Section,
 } from "./documents";
 import { FormattingMenu } from "./FormattingMenu";
+import { Palette, type PaletteCommand } from "./Palette";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
 import {
@@ -51,6 +52,28 @@ function fileName(path: string | null): string {
 // shortcut: localStorage in the app's webview data, upgrade to a recent-projects list in 2.2
 const LAST_PROJECT = "ogam.lastProject";
 
+// Per project root, most recent first.
+const RECENT_FILES = "ogam.recentFiles:";
+
+function recentFiles(root: string): string[] {
+  // A corrupt entry must not crash the render (and lose unsaved edits).
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(RECENT_FILES + root) ?? "[]",
+    );
+    return Array.isArray(saved)
+      ? saved.filter((f) => typeof f === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberFile(root: string, file: string) {
+  const recent = [file, ...recentFiles(root).filter((f) => f !== file)];
+  localStorage.setItem(RECENT_FILES + root, JSON.stringify(recent.slice(0, 8)));
+}
+
 interface Project {
   root: string;
   sections: Section[];
@@ -75,6 +98,7 @@ function App() {
   const [path, setPath] = useState<string | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
   const savedMarkdown = useRef("\n");
@@ -152,6 +176,8 @@ function App() {
     savedMarkdown.current = toMarkdownFile(editor);
     setPath(picked);
     setDirty(false);
+    if (project !== null && within(picked, project.root))
+      rememberFile(project.root, picked);
   }
 
   function clearEditor() {
@@ -265,6 +291,10 @@ function App() {
       event.preventDefault();
       void run(event.shiftKey ? openFolder : openFile);
     }
+    if (key === "p") {
+      event.preventDefault();
+      setPaletteOpen(true);
+    }
     if (key === "\\") {
       event.preventDefault();
       setSidebarOpen((open) => !open);
@@ -278,6 +308,24 @@ function App() {
       void run(() => saveFile(event.shiftKey));
     }
   });
+
+  const paletteCommands: PaletteCommand[] = [
+    ...(project?.sections.some((s) => s.kind === "diario")
+      ? [
+          {
+            label: "Nova entrada de hoje",
+            run: () => void run(() => openDailyNote()),
+          },
+        ]
+      : []),
+    { label: "Novo documento", run: () => void run(newFile) },
+    { label: "Abrir pasta…", run: () => void run(openFolder) },
+    { label: "Salvar", run: () => void run(() => saveFile(false)) },
+    {
+      label: "Mostrar/ocultar barra lateral",
+      run: () => setSidebarOpen((open) => !open),
+    },
+  ];
 
   const onCloseRequested = useEffectEvent(
     async (event: { preventDefault: () => void }) => {
@@ -327,6 +375,16 @@ function App() {
         <div className="ml-auto flex gap-2 text-muted">
           <button
             type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="hover:text-ink"
+          >
+            Ir para arquivo…{" "}
+            <kbd aria-hidden="true" className="rounded bg-line px-1 text-xs">
+              ⌘P
+            </kbd>
+          </button>
+          <button
+            type="button"
             onClick={() => void run(newFile)}
             className="hover:text-ink"
           >
@@ -374,6 +432,20 @@ function App() {
           <FormattingMenu editor={editor} />
         </main>
       </div>
+      {paletteOpen && (
+        <Palette
+          root={project?.root ?? null}
+          entries={project?.entries ?? []}
+          recent={project === null ? [] : recentFiles(project.root)}
+          commands={paletteCommands}
+          openFile={(file) => void run(() => openFromSidebar(file))}
+          close={() => {
+            setPaletteOpen(false);
+            // Synchronous: commands.focus() waits a frame and could steal focus from a reopened palette.
+            editor.view.focus();
+          }}
+        />
+      )}
     </div>
   );
 }
