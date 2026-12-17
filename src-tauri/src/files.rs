@@ -87,6 +87,25 @@ pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf, AppError>
     Ok(to)
 }
 
+/// Moves a file or folder into `folder` (the project root or inside it),
+/// never overwriting and never into itself. Returns the new path.
+pub fn move_to(root: &Path, path: &Path, folder: &Path) -> Result<PathBuf, AppError> {
+    let from = inside(root, path)?;
+    let folder = folder_in(root, folder)?;
+    if folder.starts_with(&from) {
+        return Err(AppError::CannotMove);
+    }
+    let to = folder.join(from.file_name().ok_or(AppError::CannotMove)?);
+    if to == from {
+        return Ok(to);
+    }
+    if to.exists() {
+        return Err(AppError::AlreadyExists);
+    }
+    fs::rename(&from, &to).map_err(|err| AppError::from_io(&from, err))?;
+    Ok(to)
+}
+
 /// Copies a file next to itself as "<name> cópia.md", "<name> cópia 2.md", …
 pub fn duplicate(root: &Path, path: &Path) -> Result<PathBuf, AppError> {
     let from = inside(root, path)?;
@@ -220,5 +239,24 @@ mod tests {
         assert_eq!(first, root.join("conto cópia.md"));
         assert_eq!(second, root.join("conto cópia 2.md"));
         assert_eq!(fs::read_to_string(second).unwrap(), "era uma vez");
+    }
+
+    #[test]
+    fn move_never_overwrites_or_goes_into_itself() {
+        let (_dir, root) = project();
+        let a = create_folder(&root, &root, "a").unwrap();
+        let b = create_folder(&root, &a, "b").unwrap();
+        let note = create_file(&root, &root, "nota").unwrap();
+        create_file(&root, &b, "nota").unwrap();
+
+        assert_eq!(move_to(&root, &a, &b), Err(AppError::CannotMove));
+        assert_eq!(move_to(&root, &a, &a), Err(AppError::CannotMove));
+        assert_eq!(move_to(&root, &note, &b), Err(AppError::AlreadyExists));
+        assert_eq!(move_to(&root, &note, &root), Ok(note.clone()));
+
+        let moved = move_to(&root, &note, &a).unwrap();
+        assert_eq!(moved, a.join("nota.md"));
+        assert!(moved.exists() && !note.exists());
+        assert_eq!(move_to(&root, &b, &root), Ok(root.join("b")));
     }
 }

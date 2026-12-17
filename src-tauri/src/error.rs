@@ -14,6 +14,7 @@ pub enum AppError {
     InvalidName,
     AlreadyExists,
     OutsideProject,
+    CannotMove,
     Io,
 }
 
@@ -42,6 +43,7 @@ impl fmt::Display for AppError {
                 "Nome inválido: use um nome sem barras e que não comece com ponto."
             }
             Self::AlreadyExists => "Já existe um item com esse nome.",
+            Self::CannotMove => "Não é possível mover este item para lá.",
             Self::OutsideProject => "O item está fora da pasta do projeto.",
             Self::Io => "Não foi possível acessar o arquivo.",
         };

@@ -1,6 +1,7 @@
-import { useState, type MouseEvent } from "react";
+import { useState, type DragEvent, type MouseEvent } from "react";
 import { showMenu, type MenuEntry } from "./context-menu";
 import type { ProjectEntry, Section, SectionKind } from "./documents";
+import { reorder, sortByOrder } from "./order";
 
 const SECTION_KINDS: Record<SectionKind, { label: string; folder: string }> = {
   diario: { label: "Diário", folder: "diario" },
@@ -22,7 +23,34 @@ export interface SidebarActions {
   removeSection: (folder: string) => void;
   dailyNote: (folder: string) => void;
   closeProject: () => void;
+  move: (path: string, folder: string) => void;
+  setOrder: (folder: string, order: string[]) => void;
 }
+
+/** A folder inside a Livro section: its path relative to the section. */
+interface Livro {
+  section: Section;
+  prefix: string;
+}
+
+type Place = "before" | "after" | "into";
+
+function parentOf(path: string): string {
+  return path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+}
+
+/** All folders of the tree, depth first. */
+function foldersOf(entries: ProjectEntry[]): string[] {
+  return entries.flatMap((entry) =>
+    entry.kind === "folder" ? [entry.path, ...foldersOf(entry.children)] : [],
+  );
+}
+
+const DROP_STYLE: Record<Place, string> = {
+  before: "shadow-[inset_0_2px_0_0_var(--color-accent)]",
+  after: "shadow-[inset_0_-2px_0_0_var(--color-accent)]",
+  into: "rounded bg-line",
+};
 
 interface SidebarProps {
   root: string;
@@ -78,6 +106,8 @@ export function Sidebar({
 }: SidebarProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [addingSection, setAddingSection] = useState(false);
+  const [drag, setDrag] = useState<ProjectEntry | null>(null);
+  const [drop, setDrop] = useState<{ path: string; place: Place } | null>(null);
 
   function startNew(mode: "new-file" | "new-folder", folder: string) {
     // The input lives inside the folder, so make sure it is expanded.
@@ -111,7 +141,61 @@ export function Sidebar({
       }));
   }
 
-  function menuFor(entry: ProjectEntry): MenuEntry[] {
+  /** "Mover para", plus up/down inside a Livro. */
+  function moveItems(
+    entry: ProjectEntry,
+    siblings: string[],
+    livro?: Livro,
+  ): MenuEntry[] {
+    const items: MenuEntry[] = [];
+    if (livro !== undefined) {
+      const self = livro.prefix + entry.name;
+      const index = siblings.indexOf(self);
+      const step = (target: string, place: "before" | "after") => () =>
+        actions.setOrder(
+          livro.section.folder,
+          reorder(livro.section.order ?? [], siblings, self, target, place),
+        );
+      if (index > 0)
+        items.push({
+          text: "Mover para cima",
+          action: step(siblings[index - 1], "before"),
+        });
+      if (index < siblings.length - 1)
+        items.push({
+          text: "Mover para baixo",
+          action: step(siblings[index + 1], "after"),
+        });
+    }
+    const targets = [root, ...foldersOf(entries)].filter((folder) =>
+      canMoveInto(entry, folder),
+    );
+    if (targets.length > 0)
+      items.push({
+        text: "Mover para",
+        items: targets.map((folder) => ({
+          text: folder === root ? name : folder.slice(root.length + 1),
+          action: () => actions.move(entry.path, folder),
+        })),
+      });
+    return items;
+  }
+
+  function canMoveInto(entry: ProjectEntry, folder: string): boolean {
+    const inside = folder === entry.path || folder.startsWith(`${entry.path}/`);
+    return (
+      sectionOf(entry) === undefined &&
+      !inside &&
+      parentOf(entry.path) !== folder
+    );
+  }
+
+  function menuFor(
+    entry: ProjectEntry,
+    siblings: string[],
+    livro?: Livro,
+  ): MenuEntry[] {
+    const moves = moveItems(entry, siblings, livro);
     const common: MenuEntry[] = [
       {
         text: "Renomear",
@@ -128,6 +212,7 @@ export function Sidebar({
       return [
         ...common,
         { text: "Duplicar", action: () => actions.duplicate(entry.path) },
+        ...moves,
         "separator",
         trash,
       ];
@@ -159,6 +244,7 @@ export function Sidebar({
       { text: "Nova pasta", action: () => startNew("new-folder", entry.path) },
       "separator",
       ...common,
+      ...moves,
       ...(sectionItems.length > 0
         ? ["separator" as const, ...sectionItems]
         : []),
@@ -185,6 +271,77 @@ export function Sidebar({
     };
   }
 
+  // Inside a Livro, dropping on the top or bottom of a sibling reorders;
+  // dropping on a folder (its middle, in a Livro) moves into it.
+  function placeFor(
+    event: DragEvent,
+    entry: ProjectEntry,
+    livro?: Livro,
+  ): Place | null {
+    if (drag === null || drag.path === entry.path) return null;
+    const into =
+      entry.kind === "folder" && canMoveInto(drag, entry.path) ? "into" : null;
+    if (livro === undefined || parentOf(drag.path) !== parentOf(entry.path))
+      return into;
+    const box = event.currentTarget.getBoundingClientRect();
+    const y = (event.clientY - box.top) / box.height;
+    if (entry.kind === "folder" && y > 0.25 && y < 0.75) return into;
+    return y < 0.5 ? "before" : "after";
+  }
+
+  function dragProps(entry: ProjectEntry, siblings: string[], livro?: Livro) {
+    return {
+      draggable: sectionOf(entry) === undefined,
+      onDragStart: (event: DragEvent) => {
+        event.stopPropagation();
+        event.dataTransfer.setData("text/plain", entry.path);
+        event.dataTransfer.effectAllowed = "move";
+        setDrag(entry);
+      },
+      onDragEnd: () => {
+        setDrag(null);
+        setDrop(null);
+      },
+      onDragOver: (event: DragEvent) => {
+        const place = placeFor(event, entry, livro);
+        if (place === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (drop?.path !== entry.path || drop.place !== place)
+          setDrop({ path: entry.path, place });
+      },
+      onDragLeave: (event: DragEvent) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setDrop(null);
+      },
+      onDrop: (event: DragEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const place = placeFor(event, entry, livro);
+        const moved = drag;
+        setDrag(null);
+        setDrop(null);
+        if (moved === null || place === null) return;
+        if (place === "into") actions.move(moved.path, entry.path);
+        else if (livro !== undefined)
+          actions.setOrder(
+            livro.section.folder,
+            reorder(
+              livro.section.order ?? [],
+              siblings,
+              livro.prefix + moved.name,
+              livro.prefix + entry.name,
+              place,
+            ),
+          );
+      },
+    };
+  }
+
+  function dropClass(path: string): string {
+    return drop?.path === path ? DROP_STYLE[drop.place] : "";
+  }
+
   function newInput(folder: string) {
     if (editing === null || editing.mode === "rename") return null;
     if (editing.folder !== folder) return null;
@@ -195,14 +352,21 @@ export function Sidebar({
     );
   }
 
-  function tree(list: ProjectEntry[], folder: string) {
+  function tree(list: ProjectEntry[], folder: string, livro?: Livro) {
+    const shown =
+      livro === undefined
+        ? list
+        : sortByOrder(list, livro.prefix, livro.section.order ?? []);
+    const siblings =
+      livro === undefined ? [] : shown.map((e) => livro.prefix + e.name);
     return (
       <ul className="pl-3">
         {newInput(folder)}
-        {list.map((entry) => {
+        {shown.map((entry) => {
           const renaming =
             editing?.mode === "rename" && editing.path === entry.path;
-          const menu = onMenu(menuFor(entry));
+          const menu = onMenu(menuFor(entry, siblings, livro));
+          const dnd = dragProps(entry, siblings, livro);
           const more = (
             <button
               type="button"
@@ -215,7 +379,11 @@ export function Sidebar({
           );
           if (entry.kind === "file") {
             return (
-              <li key={entry.path} className="group flex items-center">
+              <li
+                key={entry.path}
+                {...dnd}
+                className={`group flex items-center ${dropClass(entry.path)}`}
+              >
                 {renaming ? (
                   <NameInput
                     initial={entry.name.replace(/\.md$/i, "")}
@@ -239,12 +407,19 @@ export function Sidebar({
             );
           }
           const section = sectionOf(entry);
+          const inner: Livro | undefined =
+            section?.kind === "livro"
+              ? { section, prefix: "" }
+              : livro !== undefined
+                ? { ...livro, prefix: `${livro.prefix}${entry.name}/` }
+                : undefined;
           return (
             <li key={entry.path}>
               <details open data-path={entry.path} className="group/folder">
                 <summary
                   onContextMenu={menu}
-                  className="group flex cursor-pointer list-none items-center gap-1 py-0.5 text-muted hover:text-ink [&::-webkit-details-marker]:hidden"
+                  {...dnd}
+                  className={`${dropClass(entry.path)} group flex cursor-pointer list-none items-center gap-1 py-0.5 text-muted hover:text-ink [&::-webkit-details-marker]:hidden`}
                 >
                   {renaming ? (
                     <NameInput initial={entry.name} onDone={finishEditing} />
@@ -279,7 +454,7 @@ export function Sidebar({
                     </>
                   )}
                 </summary>
-                {tree(entry.children, entry.path)}
+                {tree(entry.children, entry.path, inner)}
               </details>
             </li>
           );
@@ -295,7 +470,21 @@ export function Sidebar({
     >
       <div
         onContextMenu={onMenu(rootMenu)}
-        className="group mb-2 flex items-center px-3"
+        onDragOver={(event) => {
+          if (drag === null || !canMoveInto(drag, root)) return;
+          event.preventDefault();
+          setDrop({ path: root, place: "into" });
+        }}
+        onDragLeave={() => setDrop(null)}
+        onDrop={(event) => {
+          event.preventDefault();
+          const moved = drag;
+          setDrag(null);
+          setDrop(null);
+          if (moved !== null && canMoveInto(moved, root))
+            actions.move(moved.path, root);
+        }}
+        className={`group mb-2 flex items-center px-3 ${dropClass(root)}`}
       >
         <h2 className="truncate font-medium">{name}</h2>
         <button

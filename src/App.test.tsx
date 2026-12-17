@@ -22,6 +22,8 @@ vi.mock("./documents", () => ({
   createFolder: vi.fn(),
   duplicateFile: vi.fn(),
   renameEntry: vi.fn(),
+  moveEntry: vi.fn(),
+  setOrder: vi.fn(),
   trashEntry: vi.fn(),
   listProject: vi.fn(),
   readSections: vi.fn(),
@@ -429,4 +431,87 @@ test("a top-level folder can become a section and the project can be closed", as
     expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull(),
   );
   expect(localStorage.getItem("ogam.lastProject")).toBeNull();
+});
+
+test("moving the open file to another folder keeps it open there", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.moveEntry.mockResolvedValue("/livro/um.md");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  fireEvent.contextMenu(within(sidebar).getByRole("button", { name: "um" }));
+  act(() => chooseMenu("Mover para", "livro"));
+
+  await waitFor(() =>
+    expect(docs.moveEntry).toHaveBeenCalledWith(
+      "/livro",
+      "/livro/capitulos/um.md",
+      "/livro",
+    ),
+  );
+  expect(await screen.findByText("um.md")).toBeTruthy();
+  expect(screen.queryByText("capitulos/um.md")).toBeNull();
+});
+
+test("dragging a file onto a folder moves it there", async () => {
+  const sidebar = await openTestProject();
+  const dataTransfer = { setData: vi.fn(), effectAllowed: "" };
+
+  fireEvent.dragStart(
+    within(sidebar)
+      .getByRole("button", { name: "ideias" })
+      .closest("li") as HTMLElement,
+    { dataTransfer },
+  );
+  const folder = within(sidebar)
+    .getByText("capitulos")
+    .closest("summary") as HTMLElement;
+  fireEvent.dragOver(folder, { dataTransfer });
+  fireEvent.drop(folder, { dataTransfer });
+
+  await waitFor(() =>
+    expect(docs.moveEntry).toHaveBeenCalledWith(
+      "/livro",
+      "/livro/ideias.md",
+      "/livro/capitulos",
+    ),
+  );
+});
+
+test("a Livro shows its manual order and reorders from the menu", async () => {
+  docs.readSections.mockResolvedValue([
+    { folder: "capitulos", kind: "livro", order: ["dois.md"] },
+  ]);
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue([
+    {
+      kind: "folder",
+      name: "capitulos",
+      path: "/livro/capitulos",
+      children: [
+        { kind: "file", name: "dois.md", path: "/livro/capitulos/dois.md" },
+        { kind: "file", name: "um.md", path: "/livro/capitulos/um.md" },
+      ],
+    },
+  ]);
+  render(<App />);
+  await userEvent.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
+  await within(sidebar).findByRole("button", { name: "dois" });
+
+  const names = within(sidebar)
+    .getAllByRole("button", { name: /^(um|dois)$/ })
+    .map((button) => button.textContent);
+  expect(names).toEqual(["dois", "um"]);
+
+  fireEvent.contextMenu(within(sidebar).getByRole("button", { name: "um" }));
+  act(() => chooseMenu("Mover para cima"));
+  await waitFor(() =>
+    expect(docs.setOrder).toHaveBeenCalledWith("/livro", "capitulos", [
+      "um.md",
+      "dois.md",
+    ]),
+  );
 });

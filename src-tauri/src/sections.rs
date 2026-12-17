@@ -22,6 +22,10 @@ pub enum Kind {
 pub struct Section {
     pub folder: String,
     pub kind: Kind,
+    /// Manual order (Livro): paths relative to the folder, `/`-separated.
+    /// Items not listed come after, alphabetically.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
 
 fn config_path(root: &Path) -> PathBuf {
@@ -41,7 +45,7 @@ pub fn read(root: &Path) -> Result<Vec<Section>, AppError> {
 
 /// Registers a section (replacing the kind if the folder already is one) and
 /// creates its folder if missing. Other `project.json` fields are kept.
-pub fn add(root: &Path, section: Section) -> Result<(), AppError> {
+pub fn add(root: &Path, mut section: Section) -> Result<(), AppError> {
     let name = section.folder.as_str();
     if name.is_empty() || name.trim() != name || name.starts_with('.') || name.contains(['/', '\\'])
     {
@@ -51,6 +55,11 @@ pub fn add(root: &Path, section: Section) -> Result<(), AppError> {
     let mut config = read_config(root)?.unwrap_or_default();
     let folder = root.join(name);
     fs::create_dir_all(&folder).map_err(|err| AppError::from_io(&folder, err))?;
+    if let Some(old) = sections.iter().find(|s| s.folder == section.folder)
+        && section.order.is_empty()
+    {
+        section.order = old.order.clone();
+    }
     sections.retain(|s| s.folder != section.folder);
     sections.push(section);
     save(root, &mut config, &sections)
@@ -80,35 +89,82 @@ fn save(
     write_atomic(&config_path(root), &(json + "\n"))
 }
 
-/// Keeps a section registered when its folder (`from`, at the project root)
-/// is renamed to `to`. Does nothing for other paths or unregistered folders.
-pub fn folder_renamed(root: &Path, from: &Path, to: &Path) -> Result<(), AppError> {
-    let (Some(old), Some(new)) = (top_level_name(root, from), top_level_name(root, to)) else {
-        return Ok(());
-    };
+/// Saves the manual order of a section.
+pub fn set_order(root: &Path, folder: &str, order: Vec<String>) -> Result<(), AppError> {
     let mut sections = read(root)?;
-    let Some(section) = sections.iter_mut().find(|s| s.folder == old) else {
-        return Ok(());
-    };
-    section.folder = new;
+    let section = sections
+        .iter_mut()
+        .find(|s| s.folder == folder)
+        .ok_or(AppError::NotFound)?;
+    section.order = order;
     let mut config = read_config(root)?.unwrap_or_default();
     save(root, &mut config, &sections)
 }
 
-/// Unregisters the section of a top-level folder that was deleted.
-pub fn folder_removed(root: &Path, path: &Path) -> Result<(), AppError> {
-    match top_level_name(root, path) {
-        Some(name) if read(root)?.iter().any(|s| s.folder == name) => remove(root, &name),
-        _ => Ok(()),
-    }
+/// Whether `path` is the folder of a section (a registered top-level folder).
+pub fn is_section_folder(root: &Path, path: &Path) -> Result<bool, AppError> {
+    Ok(match relative(root, path) {
+        Some(name) if !name.contains('/') => read(root)?.iter().any(|s| s.folder == name),
+        _ => false,
+    })
 }
 
-fn top_level_name(root: &Path, path: &Path) -> Option<String> {
-    let root = root.canonicalize().ok()?;
-    if path.parent()? != root {
-        return None;
+/// Keeps sections and their manual order in step after an item moved from
+/// `from` to `to` (rename or move) or was removed (`to` is `None`).
+/// Writes nothing when no section is affected.
+pub fn entry_changed(root: &Path, from: &Path, to: Option<&Path>) -> Result<(), AppError> {
+    let Some(old) = relative(root, from) else {
+        return Ok(());
+    };
+    let new = to.and_then(|to| relative(root, to));
+    let mut sections = read(root)?;
+    let before = sections.clone();
+    sections.retain_mut(|section| {
+        if section.folder == old {
+            // The section folder itself: follow a rename, drop otherwise.
+            return match &new {
+                Some(new) if !new.contains('/') => {
+                    section.folder = new.clone();
+                    true
+                }
+                _ => false,
+            };
+        }
+        let prefix = format!("{}/", section.folder);
+        let Some(old) = old.strip_prefix(&prefix) else {
+            return true;
+        };
+        let new = new.as_deref().and_then(|new| new.strip_prefix(&prefix));
+        section.order.retain_mut(|item| {
+            let rest = if item == old {
+                ""
+            } else if let Some(rest) = item.strip_prefix(&format!("{old}/")) {
+                rest
+            } else {
+                return true;
+            };
+            match new {
+                Some(new) if rest.is_empty() => *item = new.to_owned(),
+                Some(new) => *item = format!("{new}/{rest}"),
+                None => return false,
+            }
+            true
+        });
+        true
+    });
+    if sections == before {
+        return Ok(());
     }
-    Some(path.file_name()?.to_string_lossy().into_owned())
+    let mut config = read_config(root)?.unwrap_or_default();
+    save(root, &mut config, &sections)
+}
+
+/// `path` relative to the project root, `/`-separated; `None` outside it.
+fn relative(root: &Path, path: &Path) -> Option<String> {
+    let root = root.canonicalize().ok()?;
+    let rel = path.strip_prefix(&root).ok()?;
+    let parts: Vec<_> = rel.iter().map(|part| part.to_string_lossy()).collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 fn read_config(root: &Path) -> Result<Option<Map<String, Value>>, AppError> {
@@ -130,6 +186,7 @@ mod tests {
         Section {
             folder: folder.into(),
             kind,
+            order: Vec::new(),
         }
     }
 
@@ -223,9 +280,9 @@ mod tests {
         add(&root, section("mundo", Kind::Verbete)).unwrap();
         add(&root, section("sessoes", Kind::Diario)).unwrap();
 
-        folder_renamed(&root, &root.join("mundo"), &root.join("cenario")).unwrap();
-        folder_removed(&root, &root.join("sessoes")).unwrap();
-        folder_removed(&root, &root.join("cenario/sub")).unwrap();
+        entry_changed(&root, &root.join("mundo"), Some(&root.join("cenario"))).unwrap();
+        entry_changed(&root, &root.join("sessoes"), None).unwrap();
+        entry_changed(&root, &root.join("cenario/sub"), None).unwrap();
 
         assert_eq!(read(&root), Ok(vec![section("cenario", Kind::Verbete)]));
     }
@@ -234,8 +291,37 @@ mod tests {
     fn non_section_changes_do_not_create_config() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        folder_renamed(&root, &root.join("a"), &root.join("b")).unwrap();
-        folder_removed(&root, &root.join("a")).unwrap();
+        entry_changed(&root, &root.join("a"), Some(&root.join("b"))).unwrap();
+        entry_changed(&root, &root.join("a"), None).unwrap();
         assert!(!root.join(".ogam").exists());
+    }
+
+    #[test]
+    fn order_follows_renames_moves_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        add(&root, section("livro", Kind::Livro)).unwrap();
+        let order = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        set_order(
+            &root,
+            "livro",
+            order(&["b.md", "parte", "parte/c.md", "a.md"]),
+        )
+        .unwrap();
+        // Changing the kind keeps the order.
+        add(&root, section("livro", Kind::Livro)).unwrap();
+
+        let l = root.join("livro");
+        entry_changed(&root, &l.join("parte"), Some(&l.join("ato"))).unwrap();
+        entry_changed(&root, &l.join("b.md"), Some(&root.join("fora.md"))).unwrap();
+        entry_changed(&root, &l.join("a.md"), None).unwrap();
+
+        assert_eq!(read(&root).unwrap()[0].order, order(&["ato", "ato/c.md"]));
+        assert!(is_section_folder(&root, &l).unwrap());
+        assert!(!is_section_folder(&root, &l.join("ato")).unwrap());
+        assert_eq!(
+            set_order(&root, "outra", Vec::new()),
+            Err(AppError::NotFound)
+        );
     }
 }
