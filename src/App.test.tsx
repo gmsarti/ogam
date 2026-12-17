@@ -713,3 +713,33 @@ test("the status bar shows the path and counts words and characters", async () =
   expect(within(status).getByText("4 palavras")).toBeTruthy();
   expect(within(status).getByText("19 caracteres")).toBeTruthy();
 });
+
+test("Cmd+F finds in the file and Cmd+Alt+F replaces all", async () => {
+  const user = userEvent.setup();
+  docs.pickMarkdownFile.mockResolvedValue("/notes/capitulo.md");
+  docs.readMarkdown.mockResolvedValue("Um gato e outro gato.\n");
+  render(<App />);
+  await user.keyboard("{Meta>}o{/Meta}");
+  await screen.findByText("Um gato e outro gato.");
+
+  await user.keyboard("{Meta>}f{/Meta}");
+  const bar = screen.getByRole("search", { name: "Buscar no arquivo" });
+  await user.type(within(bar).getByRole("textbox", { name: "Buscar" }), "gato");
+  expect(within(bar).getByText("1 de 2")).toBeTruthy();
+  await user.keyboard("{Enter}");
+  expect(within(bar).getByText("2 de 2")).toBeTruthy();
+
+  await user.keyboard("{Meta>}{Alt>}f{/Alt}{/Meta}");
+  await user.type(
+    within(bar).getByRole("textbox", { name: "Substituir por" }),
+    "cão",
+  );
+  await user.click(
+    within(bar).getByRole("button", { name: "Substituir todos" }),
+  );
+  expect(await screen.findByText("Um cão e outro cão.")).toBeTruthy();
+  expect(within(bar).getByText("Nenhum resultado")).toBeTruthy();
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("search")).toBeNull();
+});
