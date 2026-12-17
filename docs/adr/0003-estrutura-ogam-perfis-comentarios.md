@@ -31,13 +31,23 @@ Todos os metadados do projeto ficam em uma pasta oculta `.ogam/` na raiz do proj
     ]
   }
   ```
-* `.ogam/comments.json`: Armazena os comentários, timestamps, status (aberto/resolvido) e a âncora (arquivo + trecho/hash do bloco).
+* `.ogam/comments.json`: os comentários de todos os arquivos do projeto. A âncora é o arquivo (relativo à raiz) e o trecho citado, com até 32 caracteres antes e depois para escolher a ocorrência certa. Exemplo:
+  ```json
+  {
+    "version": 1,
+    "comments": [
+      { "id": "18b2…", "file": "livro/cap-1.md", "quote": "o labirinto", "prefix": "Era ", "suffix": " de vidro",
+        "body": "Mais tensão aqui.", "author": "Você", "created": "2026-12-16T12:00:00Z", "resolved": false }
+    ]
+  }
+  ```
 * `assets/`: Pasta padrão na raiz do projeto para imagens inseridas nos documentos.
 
 Regras:
-* Abrir uma pasta não grava nada nela; `.ogam/` só é criada quando o usuário adiciona a primeira seção.
+* Abrir uma pasta não grava nada nela; `.ogam/` só é criada quando o usuário adiciona a primeira seção ou o primeiro comentário.
 * Adicionar uma seção cria a pasta se ela não existir; remover uma seção só tira o registro e nunca apaga a pasta.
-* Campos desconhecidos do `project.json` são preservados ao regravá-lo, e um `project.json` inválido nunca é sobrescrito.
+* Campos desconhecidos do `project.json` e do `comments.json` são preservados ao regravá-los, e um arquivo inválido nunca é sobrescrito.
+* Renomear ou mover um arquivo atualiza os comentários dele; mandá-lo para a Lixeira os remove.
 
 ## Consequências
 * **Positivas:** Arquivos `.md` permanecem 100% portáveis; comentários, seções e ordem manual sincronizam automaticamente entre dispositivos via Git. Novos usos cabem combinando tipos existentes, sem criar perfis novos.

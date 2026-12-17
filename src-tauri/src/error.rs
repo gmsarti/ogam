@@ -11,6 +11,8 @@ pub enum AppError {
     PermissionDenied,
     NotUtf8,
     InvalidProject,
+    InvalidComments,
+    InvalidComment,
     InvalidName,
     AlreadyExists,
     OutsideProject,
@@ -39,6 +41,8 @@ impl fmt::Display for AppError {
             Self::PermissionDenied => "Sem permissão para acessar o arquivo.",
             Self::NotUtf8 => "O arquivo não é um texto UTF-8 válido.",
             Self::InvalidProject => "O arquivo .ogam/project.json está inválido.",
+            Self::InvalidComments => "O arquivo .ogam/comments.json está inválido.",
+            Self::InvalidComment => "Selecione um trecho e escreva o comentário.",
             Self::InvalidName => {
                 "Nome inválido: use um nome sem barras e que não comece com ponto."
             }

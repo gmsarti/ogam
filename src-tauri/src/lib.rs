@@ -1,3 +1,4 @@
+mod comments;
 mod documents;
 mod error;
 mod files;
@@ -57,6 +58,7 @@ async fn rename_entry(root: PathBuf, path: PathBuf, name: String) -> Result<Path
     let from = files::inside(&root, &path)?;
     let to = files::rename(&root, &path, &name)?;
     sections::entry_changed(&root, &from, Some(&to))?;
+    comments::entry_changed(&root, &from, Some(&to))?;
     Ok(to)
 }
 
@@ -69,7 +71,8 @@ async fn duplicate_file(root: PathBuf, path: PathBuf) -> Result<PathBuf, AppErro
 async fn trash_entry(root: PathBuf, path: PathBuf) -> Result<(), AppError> {
     let target = files::inside(&root, &path)?;
     files::trash(&root, &path)?;
-    sections::entry_changed(&root, &target, None)
+    sections::entry_changed(&root, &target, None)?;
+    comments::entry_changed(&root, &target, None)
 }
 
 #[tauri::command]
@@ -81,12 +84,37 @@ async fn move_entry(root: PathBuf, path: PathBuf, folder: PathBuf) -> Result<Pat
     }
     let to = files::move_to(&root, &path, &folder)?;
     sections::entry_changed(&root, &from, Some(&to))?;
+    comments::entry_changed(&root, &from, Some(&to))?;
     Ok(to)
 }
 
 #[tauri::command]
 async fn set_order(root: PathBuf, folder: String, order: Vec<String>) -> Result<(), AppError> {
     sections::set_order(&root, &folder, order)
+}
+
+#[tauri::command]
+async fn read_comments(root: PathBuf, path: PathBuf) -> Result<Vec<comments::Comment>, AppError> {
+    comments::read(&root, &path)
+}
+
+#[tauri::command]
+async fn add_comment(
+    root: PathBuf,
+    path: PathBuf,
+    comment: comments::NewComment,
+) -> Result<comments::Comment, AppError> {
+    comments::add(&root, &path, comment)
+}
+
+#[tauri::command]
+async fn set_comment_resolved(root: PathBuf, id: String, resolved: bool) -> Result<(), AppError> {
+    comments::set_resolved(&root, &id, resolved)
+}
+
+#[tauri::command]
+async fn delete_comment(root: PathBuf, id: String) -> Result<(), AppError> {
+    comments::delete(&root, &id)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -109,6 +137,10 @@ pub fn run() {
             trash_entry,
             move_entry,
             set_order,
+            read_comments,
+            add_comment,
+            set_comment_resolved,
+            delete_comment,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

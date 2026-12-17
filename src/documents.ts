@@ -125,3 +125,43 @@ export async function setOrder(
 ): Promise<void> {
   await invoke("set_order", { root, folder, order });
 }
+
+export interface Comment {
+  id: string;
+  /** Path relative to the project root. */
+  file: string;
+  quote: string;
+  prefix: string;
+  suffix: string;
+  body: string;
+  author: string;
+  /** ISO timestamp. */
+  created: string;
+  resolved: boolean;
+}
+
+export type NewComment = Pick<Comment, "quote" | "prefix" | "suffix" | "body">;
+
+export function readComments(root: string, path: string): Promise<Comment[]> {
+  return invoke<Comment[]>("read_comments", { root, path });
+}
+
+export function addComment(
+  root: string,
+  path: string,
+  comment: NewComment,
+): Promise<Comment> {
+  return invoke<Comment>("add_comment", { root, path, comment });
+}
+
+export async function setCommentResolved(
+  root: string,
+  id: string,
+  resolved: boolean,
+): Promise<void> {
+  await invoke("set_comment_resolved", { root, id, resolved });
+}
+
+export async function deleteComment(root: string, id: string): Promise<void> {
+  await invoke("delete_comment", { root, id });
+}

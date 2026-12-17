@@ -2,6 +2,7 @@ import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import { Extension, InputRule, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { CommentHighlights } from "./comments";
 import { docForSave, LinkReveal } from "./link-reveal";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
@@ -36,6 +37,7 @@ export const editorExtensions = [
   Markdown,
   MarkdownLinkInput,
   LinkReveal,
+  CommentHighlights,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 

@@ -24,7 +24,13 @@ function MenuButton({ label, active, onClick, children }: MenuButtonProps) {
   );
 }
 
-export function FormattingMenu({ editor }: { editor: Editor }) {
+type FormattingMenuProps = {
+  editor: Editor;
+  /** Starts a comment on the selection; absent outside a project. */
+  onComment?: () => void;
+};
+
+export function FormattingMenu({ editor, onComment }: FormattingMenuProps) {
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
   const state = useEditorState({
     editor,
@@ -129,6 +135,19 @@ export function FormattingMenu({ editor }: { editor: Editor }) {
           >
             {"</>"}
           </MenuButton>
+          <button
+            type="button"
+            aria-disabled={onComment === undefined}
+            title={
+              onComment === undefined
+                ? "Comentários só funcionam em arquivos de um projeto aberto"
+                : "Comentar (⌘⌥M)"
+            }
+            onClick={onComment}
+            className={`rounded px-2 py-1 text-sm hover:bg-line ${onComment === undefined ? "text-muted" : "text-ink"}`}
+          >
+            Comentar
+          </button>
         </>
       )}
     </BubbleMenu>
