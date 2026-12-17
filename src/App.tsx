@@ -27,6 +27,7 @@ import {
 import { quoteSelection } from "./comments";
 import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { setAppMenu } from "./context-menu";
+import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
 import { FileIcon, Logo, MarginIcon, SearchIcon, SidebarIcon } from "./icons";
 import { Palette, type PaletteCommand } from "./Palette";
@@ -108,6 +109,11 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(true);
+  // `focus` changes on every Cmd+F so an open bar takes the focus back.
+  const [find, setFind] = useState<{
+    replace: boolean;
+    focus: number;
+  } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
@@ -288,6 +294,15 @@ function App() {
     fileName(path).replace(/\.md$/i, ""),
   ];
 
+  function openFind(replace: boolean) {
+    setFind((open) => ({ replace, focus: (open?.focus ?? 0) + 1 }));
+  }
+
+  function closeFind() {
+    setFind(null);
+    editor.view.focus();
+  }
+
   function startComment() {
     const quote = quoteSelection(editor.state);
     if (commentRoot === null || quote.quote.trim() === "") return;
@@ -325,6 +340,10 @@ function App() {
       event.preventDefault();
       startComment();
     }
+    if (event.code === "KeyF" && !event.shiftKey) {
+      event.preventDefault();
+      openFind(event.altKey);
+    }
     const key = event.key.toLowerCase();
     if (key === "n") {
       event.preventDefault();
@@ -361,6 +380,8 @@ function App() {
           },
         ]
       : []),
+    { label: "Buscar no arquivo", run: () => openFind(false) },
+    { label: "Substituir no arquivo", run: () => openFind(true) },
     { label: "Novo documento", run: () => void run(newFile) },
     { label: "Abrir pasta…", run: () => void run(openFolder) },
     { label: "Salvar", run: () => void run(() => saveFile(false)) },
@@ -503,7 +524,17 @@ function App() {
             actions={sidebarActions}
           />
         )}
-        <main className="flex-1 overflow-y-auto">
+        <main className="relative flex-1 overflow-y-auto">
+          {find !== null && (
+            <div className="sticky top-0 z-20 flex justify-end px-4 pt-3">
+              <FindBar
+                editor={editor}
+                withReplace={find.replace}
+                focus={find.focus}
+                onClose={closeFind}
+              />
+            </div>
+          )}
           <div className="mx-auto flex justify-center">
             <EditorContent
               editor={editor}

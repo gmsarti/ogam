@@ -67,8 +67,26 @@ O **Ogam** é um aplicativo de leitura, escrita e edição de textos **offline e
 * **Etapa 0 (Fundação & CI):** Monorepo Tauri v2 + TS strict + Rust + GitHub Actions travando PRs com erro de lint/tipo/segurança.
 * **Etapa 1 (Editor Isolado):** Abrir, editar e salvar `.md` isolados com TipTap e Bubble Menu.
 * **Etapa 2 (Projetos & Comentários):** Seções combináveis, ordenação manual, busca `Ctrl+P` e balões de comentário.
-  * Entregue em partes: 2.1 projetos, 2.2 seções, 2.3 ações na barra lateral, 2.4 ordem manual, 2.5 paleta `Cmd+P`, 2.6 comentários e **2.7 visual**.
-  * **2.7 (Visual):** aproxima a interface dos mockups em `docs/mockups/` e do `docs/design-system.md` (estrutura da janela, barra lateral, tipografia do editor, barra de status e tela inicial com projetos recentes), sem novas funcionalidades. Abas, botão Sincronizar, Tags e Configurações ficam para quando suas funcionalidades existirem.
+  * Entregue em partes: 2.1 projetos, 2.2 seções, 2.3 ações na barra lateral, 2.4 ordem manual, 2.5 paleta `Cmd+P`, 2.6 comentários, 2.7 visual (2.7a janela e editor; 2.7b tela inicial com projetos recentes).
+  * **2.7 (Visual):** aproxima a interface dos mockups em `docs/mockups/` e do `docs/design-system.md`, sem novas funcionalidades.
+  * **Recursos de escrita (2.8 em diante),** na ordem prevista:
+    * 2.8 Buscar e substituir no arquivo (`Cmd+F`, `Cmd+Alt+F`).
+    * 2.9 Buscar e substituir no projeto (`Cmd+Shift+F`).
+    * 2.10 Recolher o texto abaixo de um título e painel de estrutura do documento.
+    * 2.11 Salvamento automático e recuperação após falha.
+    * 2.12 Detectar mudanças feitas fora do app no arquivo aberto e na árvore.
+    * 2.13 Imagens: colar ou arrastar para o texto, salvas em `assets/`.
+    * 2.14 Tabelas: inserir e editar linhas e colunas.
+    * 2.15 Diagramas Mermaid.
+    * 2.16 Links entre arquivos (`[[nome]]`) e referências de volta.
+    * 2.17 Modo foco, modo máquina de escrever e tipografia automática (aspas curvas, travessão, reticências).
+    * 2.18 Metas de escrita (palavras por dia e por documento).
+    * 2.19 Corretor ortográfico em pt-BR.
+    * 2.20 Abas.
+    * 2.21 Tags.
+    * 2.22 Configurações: geral e aparência (tema claro, fonte, tamanho). As seções de Sincronização e Agentes de IA entram nas Etapas 3 e 4.
+    * 2.23 Exportar para PDF, DOCX e HTML, incluindo o Livro inteiro na ordem manual.
+  * Histórico de versões de um arquivo fica na Etapa 3, junto com o Git.
 * **Etapa 3 (Sync & Conflitos):** Notebook Linux (SSH + Tailscale + bare repo), botão Sincronizar e tela de conflitos.
 * **Etapa 4 (Agentes de IA):** Integração CLI (Claude Code / Gemini CLI), API opcional e diff visual.
 * **Etapa 5 (Multiplataforma & Android):** Builds automáticos no GitHub Releases (Win/Mac/Linux) e APK Android.

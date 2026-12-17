@@ -37,7 +37,7 @@ export function findAnchor(
 }
 
 /** The document's text, a newline before each textblock, with the position of each character. */
-function docText(doc: ProseMirrorNode): { text: string; pos: number[] } {
+export function docText(doc: ProseMirrorNode): { text: string; pos: number[] } {
   let text = "";
   const pos: number[] = [];
   doc.descendants((node, at) => {

@@ -148,3 +148,13 @@ body {
   background: rgb(99 102 241 / 0.22);
   border-bottom: 1px solid var(--color-accent);
 }
+
+.ogam-search {
+  background: rgb(234 179 8 / 0.25);
+  border-radius: 2px;
+}
+
+.ogam-search-current {
+  background: rgb(234 179 8 / 0.6);
+  color: var(--color-canvas);
+}
