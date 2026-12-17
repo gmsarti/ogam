@@ -45,7 +45,7 @@ pub fn add(root: &Path, section: Section) -> Result<(), AppError> {
     let name = section.folder.as_str();
     if name.is_empty() || name.trim() != name || name.starts_with('.') || name.contains(['/', '\\'])
     {
-        return Err(AppError::InvalidFolderName);
+        return Err(AppError::InvalidName);
     }
     let mut sections = read(root)?;
     let mut config = read_config(root)?.unwrap_or_default();
@@ -78,6 +78,37 @@ fn save(
     fs::create_dir_all(&ogam).map_err(|err| AppError::from_io(&ogam, err))?;
     let json = serde_json::to_string_pretty(config).map_err(|_| AppError::InvalidProject)?;
     write_atomic(&config_path(root), &(json + "\n"))
+}
+
+/// Keeps a section registered when its folder (`from`, at the project root)
+/// is renamed to `to`. Does nothing for other paths or unregistered folders.
+pub fn folder_renamed(root: &Path, from: &Path, to: &Path) -> Result<(), AppError> {
+    let (Some(old), Some(new)) = (top_level_name(root, from), top_level_name(root, to)) else {
+        return Ok(());
+    };
+    let mut sections = read(root)?;
+    let Some(section) = sections.iter_mut().find(|s| s.folder == old) else {
+        return Ok(());
+    };
+    section.folder = new;
+    let mut config = read_config(root)?.unwrap_or_default();
+    save(root, &mut config, &sections)
+}
+
+/// Unregisters the section of a top-level folder that was deleted.
+pub fn folder_removed(root: &Path, path: &Path) -> Result<(), AppError> {
+    match top_level_name(root, path) {
+        Some(name) if read(root)?.iter().any(|s| s.folder == name) => remove(root, &name),
+        _ => Ok(()),
+    }
+}
+
+fn top_level_name(root: &Path, path: &Path) -> Option<String> {
+    let root = root.canonicalize().ok()?;
+    if path.parent()? != root {
+        return None;
+    }
+    Some(path.file_name()?.to_string_lossy().into_owned())
 }
 
 fn read_config(root: &Path) -> Result<Option<Map<String, Value>>, AppError> {
@@ -163,7 +194,7 @@ mod tests {
         for name in ["", "..", ".ogam", "a/b", "a\\b", " mundo"] {
             assert_eq!(
                 add(dir.path(), section(name, Kind::Livro)),
-                Err(AppError::InvalidFolderName),
+                Err(AppError::InvalidName),
                 "{name:?}"
             );
         }
@@ -183,5 +214,28 @@ mod tests {
             Err(AppError::InvalidProject)
         );
         assert_eq!(fs::read_to_string(config_path(root)).unwrap(), "{ quebrado");
+    }
+
+    #[test]
+    fn renaming_or_removing_a_section_folder_updates_the_section() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        add(&root, section("mundo", Kind::Verbete)).unwrap();
+        add(&root, section("sessoes", Kind::Diario)).unwrap();
+
+        folder_renamed(&root, &root.join("mundo"), &root.join("cenario")).unwrap();
+        folder_removed(&root, &root.join("sessoes")).unwrap();
+        folder_removed(&root, &root.join("cenario/sub")).unwrap();
+
+        assert_eq!(read(&root), Ok(vec![section("cenario", Kind::Verbete)]));
+    }
+
+    #[test]
+    fn non_section_changes_do_not_create_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        folder_renamed(&root, &root.join("a"), &root.join("b")).unwrap();
+        folder_removed(&root, &root.join("a")).unwrap();
+        assert!(!root.join(".ogam").exists());
     }
 }

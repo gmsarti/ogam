@@ -4,18 +4,25 @@ import {
   screen,
   waitFor,
   within,
+  act,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import * as documents from "./documents";
 import { ask, message } from "@tauri-apps/plugin-dialog";
+import { showMenu, type MenuEntry } from "./context-menu";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 
 vi.mock("./documents", () => ({
   addSection: vi.fn(),
   createDailyNote: vi.fn(),
+  createFile: vi.fn(),
+  createFolder: vi.fn(),
+  duplicateFile: vi.fn(),
+  renameEntry: vi.fn(),
+  trashEntry: vi.fn(),
   listProject: vi.fn(),
   readSections: vi.fn(),
   removeSection: vi.fn(),
@@ -29,7 +36,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
   message: vi.fn(),
 }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn(),
+  revealItemInDir: vi.fn(),
+}));
+vi.mock("./context-menu", () => ({ showMenu: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     onCloseRequested: () => Promise.resolve(() => {}),
@@ -267,8 +278,9 @@ test("adding a section registers it and tags its folder", async () => {
 
   docs.readSections.mockResolvedValue([]);
   await user.click(
-    within(sidebar).getByRole("button", { name: "Remover seção capitulos" }),
+    within(sidebar).getByRole("button", { name: "Ações de capitulos" }),
   );
+  act(() => chooseMenu("Remover seção (a pasta fica)"));
   expect(docs.removeSection).toHaveBeenCalledWith("/livro", "capitulos");
   await waitFor(() =>
     expect(
@@ -304,4 +316,117 @@ test("Cmd+Shift+D opens today's entry in the first Diário section", async () =>
     "sessoes",
     "2026-12-05",
   );
+});
+
+/** Runs the item at `path` (e.g. "Tornar seção", "Livro") of the last menu shown. */
+function chooseMenu(...path: string[]) {
+  const calls = vi.mocked(showMenu).mock.calls;
+  let entries: MenuEntry[] = calls[calls.length - 1][0];
+  for (const [i, text] of path.entries()) {
+    const entry = entries.find((e) => e !== "separator" && e.text === text);
+    if (entry === undefined || entry === "separator")
+      throw new Error(`menu item not found: ${text}`);
+    if ("items" in entry) entries = entry.items;
+    else if (i === path.length - 1) entry.action();
+  }
+}
+
+async function openTestProject() {
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  render(<App />);
+  await userEvent.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  return screen.findByRole("navigation", { name: "Projeto" });
+}
+
+test("renaming the open file keeps it open under the new name", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.renameEntry.mockResolvedValue("/livro/capitulos/Capítulo 1.md");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  fireEvent.contextMenu(within(sidebar).getByRole("button", { name: "um" }));
+  act(() => chooseMenu("Renomear"));
+  const input = within(sidebar).getByRole("textbox", { name: "Nome" });
+  expect((input as HTMLInputElement).value).toBe("um");
+  await user.clear(input);
+  await user.type(input, "Capítulo 1{Enter}");
+
+  expect(docs.renameEntry).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+    "Capítulo 1",
+  );
+  expect(await screen.findByText("Capítulo 1.md")).toBeTruthy();
+});
+
+test("moving the open file to the trash asks first and clears the editor", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Ideias\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByRole("heading", { name: "Ideias" });
+
+  vi.mocked(ask).mockResolvedValue(false);
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Ações de ideias.md" }),
+  );
+  act(() => chooseMenu("Mover para a Lixeira"));
+  await waitFor(() => expect(ask).toHaveBeenCalled());
+  expect(docs.trashEntry).not.toHaveBeenCalled();
+
+  vi.mocked(ask).mockResolvedValue(true);
+  act(() => chooseMenu("Mover para a Lixeira"));
+  await waitFor(() =>
+    expect(docs.trashEntry).toHaveBeenCalledWith("/livro", "/livro/ideias.md"),
+  );
+  expect(await screen.findByText("Sem título")).toBeTruthy();
+});
+
+test("creating a file inside a folder opens it", async () => {
+  const user = userEvent.setup();
+  docs.createFile.mockResolvedValue("/livro/capitulos/dois.md");
+  docs.readMarkdown.mockResolvedValue("");
+  const sidebar = await openTestProject();
+
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Ações de capitulos" }),
+  );
+  act(() => chooseMenu("Novo arquivo"));
+  await user.type(
+    within(sidebar).getByRole("textbox", { name: "Nome" }),
+    "dois{Enter}",
+  );
+
+  expect(docs.createFile).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos",
+    "dois",
+  );
+  expect(await screen.findByText("dois.md")).toBeTruthy();
+});
+
+test("a top-level folder can become a section and the project can be closed", async () => {
+  const user = userEvent.setup();
+  const sidebar = await openTestProject();
+
+  fireEvent.contextMenu(within(sidebar).getByText("capitulos"));
+  act(() => chooseMenu("Tornar seção", "Livro"));
+  await waitFor(() =>
+    expect(docs.addSection).toHaveBeenCalledWith("/livro", {
+      folder: "capitulos",
+      kind: "livro",
+    }),
+  );
+
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Ações de livro" }),
+  );
+  act(() => chooseMenu("Fechar projeto"));
+  await waitFor(() =>
+    expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull(),
+  );
+  expect(localStorage.getItem("ogam.lastProject")).toBeNull();
 });

@@ -7,7 +7,7 @@ Organizar um projeto em seções combináveis, cada uma uma pasta com um tipo (v
 ## Decisões
 
 - Perfis fixos foram substituídos por seções combináveis: Diário, Livro, Verbete, Projeto e Fichamento.
-- A Etapa 2 passa a ser: 2.1 projetos, 2.2 seções, 2.3 ordem manual, 2.4 paleta `Cmd+P`, 2.5 comentários.
+- A Etapa 2 passa a ser: 2.1 projetos, 2.2 seções, 2.3 ações na barra lateral, 2.4 ordem manual, 2.5 paleta `Cmd+P`, 2.6 comentários.
 - Abrir uma pasta continua sem gravar nada; `.ogam/` só é criada ao adicionar a primeira seção.
 - Adicionar uma seção cria a pasta se ela não existir; adicionar de novo a mesma pasta troca o tipo. Remover tira só o registro, nunca a pasta.
 - O nome da pasta precisa ser uma pasta na raiz do projeto: sem `/`, sem começar com `.`, sem espaços nas pontas.
@@ -31,7 +31,7 @@ Organizar um projeto em seções combináveis, cada uma uma pasta com um tipo (v
 
 ## Fora do Escopo
 
-- Ordem manual (2.3) e demais comportamentos por tipo (links entre verbetes, modelos de projeto, citações).
+- Ordem manual (2.4) e demais comportamentos por tipo (links entre verbetes, modelos de projeto, citações).
 - Predefinições de projeto e modelos de nota.
 - Tela inicial com projetos recentes.
 
