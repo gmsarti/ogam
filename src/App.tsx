@@ -10,6 +10,7 @@ import {
   createFolder,
   duplicateFile,
   listProject,
+  moveEntry,
   pickFolder,
   pickMarkdownFile,
   pickSavePath,
@@ -17,6 +18,7 @@ import {
   readSections,
   removeSection,
   renameEntry,
+  setOrder,
   trashEntry,
   writeMarkdown,
   type ProjectEntry,
@@ -207,6 +209,13 @@ function App() {
       // Keep editing the open file under its new path; unsaved edits stay.
       if (within(path, target)) setPath(renamed + path.slice(target.length));
     }),
+    move: projectAction(async (root, target: string, folder: string) => {
+      const moved = await moveEntry(root, target, folder);
+      if (within(path, target)) setPath(moved + path.slice(target.length));
+    }),
+    setOrder: projectAction((root, folder: string, order: string[]) =>
+      setOrder(root, folder, order),
+    ),
     trash: projectAction(async (root, entry: ProjectEntry) => {
       const opened = within(path, entry.path);
       const lost =

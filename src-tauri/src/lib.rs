@@ -56,7 +56,7 @@ async fn create_folder(root: PathBuf, folder: PathBuf, name: String) -> Result<P
 async fn rename_entry(root: PathBuf, path: PathBuf, name: String) -> Result<PathBuf, AppError> {
     let from = files::inside(&root, &path)?;
     let to = files::rename(&root, &path, &name)?;
-    sections::folder_renamed(&root, &from, &to)?;
+    sections::entry_changed(&root, &from, Some(&to))?;
     Ok(to)
 }
 
@@ -69,7 +69,24 @@ async fn duplicate_file(root: PathBuf, path: PathBuf) -> Result<PathBuf, AppErro
 async fn trash_entry(root: PathBuf, path: PathBuf) -> Result<(), AppError> {
     let target = files::inside(&root, &path)?;
     files::trash(&root, &path)?;
-    sections::folder_removed(&root, &target)
+    sections::entry_changed(&root, &target, None)
+}
+
+#[tauri::command]
+async fn move_entry(root: PathBuf, path: PathBuf, folder: PathBuf) -> Result<PathBuf, AppError> {
+    let from = files::inside(&root, &path)?;
+    // Sections live at the project root.
+    if sections::is_section_folder(&root, &from)? {
+        return Err(AppError::CannotMove);
+    }
+    let to = files::move_to(&root, &path, &folder)?;
+    sections::entry_changed(&root, &from, Some(&to))?;
+    Ok(to)
+}
+
+#[tauri::command]
+async fn set_order(root: PathBuf, folder: String, order: Vec<String>) -> Result<(), AppError> {
+    sections::set_order(&root, &folder, order)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -90,6 +107,8 @@ pub fn run() {
             rename_entry,
             duplicate_file,
             trash_entry,
+            move_entry,
+            set_order,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

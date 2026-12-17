@@ -45,6 +45,8 @@ export type SectionKind =
 export interface Section {
   folder: string;
   kind: SectionKind;
+  /** Livro: manual order, paths relative to the folder. */
+  order?: string[];
 }
 
 export function readSections(root: string): Promise<Section[]> {
@@ -106,4 +108,20 @@ export function duplicateFile(root: string, path: string): Promise<string> {
 
 export async function trashEntry(root: string, path: string): Promise<void> {
   await invoke("trash_entry", { root, path });
+}
+
+export function moveEntry(
+  root: string,
+  path: string,
+  folder: string,
+): Promise<string> {
+  return invoke<string>("move_entry", { root, path, folder });
+}
+
+export async function setOrder(
+  root: string,
+  folder: string,
+  order: string[],
+): Promise<void> {
+  await invoke("set_order", { root, folder, order });
 }

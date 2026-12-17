@@ -26,6 +26,7 @@ Todos os metadados do projeto ficam em uma pasta oculta `.ogam/` na raiz do proj
     "version": 1,
     "sections": [
       { "folder": "mundo", "kind": "verbete" },
+      { "folder": "livro", "kind": "livro", "order": ["prologo.md", "cap-1.md"] },
       { "folder": "sessoes", "kind": "diario" }
     ]
   }
