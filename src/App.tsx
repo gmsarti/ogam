@@ -1,11 +1,14 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   addSection,
   createDailyNote,
+  createFile,
+  createFolder,
+  duplicateFile,
   listProject,
   pickFolder,
   pickMarkdownFile,
@@ -13,18 +16,30 @@ import {
   readMarkdown,
   readSections,
   removeSection,
+  renameEntry,
+  trashEntry,
   writeMarkdown,
   type ProjectEntry,
   type Section,
 } from "./documents";
 import { FormattingMenu } from "./FormattingMenu";
 import { toBrowserUrl } from "./links";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, type SidebarActions } from "./Sidebar";
 import {
   editorExtensions,
   fromMarkdownFile,
   toMarkdownFile,
 } from "./markdown-editor";
+
+/** Whether `path` is `entry` or inside it. */
+function within(path: string | null, entry: string): path is string {
+  return (
+    path !== null &&
+    (path === entry ||
+      path.startsWith(`${entry}/`) ||
+      path.startsWith(`${entry}\\`))
+  );
+}
 
 function fileName(path: string | null): string {
   if (path === null) return "Sem título";
@@ -110,12 +125,6 @@ function App() {
     localStorage.setItem(LAST_PROJECT, root);
   }
 
-  async function changeSections(change: (root: string) => Promise<void>) {
-    if (project === null) return;
-    await change(project.root);
-    await openProject(project.root);
-  }
-
   // With no folder given (the shortcut), uses the first Diário section.
   async function openDailyNote(folder?: string) {
     const target =
@@ -143,13 +152,75 @@ function App() {
     setDirty(false);
   }
 
-  async function newFile() {
-    if (!(await confirmDiscard())) return;
+  function clearEditor() {
     editor.commands.clearContent(false);
     savedMarkdown.current = toMarkdownFile(editor);
     setPath(null);
     setDirty(false);
   }
+
+  async function newFile() {
+    if (await confirmDiscard()) clearEditor();
+  }
+
+  // Each action changes the disk through Rust, then reloads the tree.
+  function projectAction<T extends unknown[]>(
+    action: (root: string, ...args: T) => Promise<void>,
+  ): (...args: T) => void {
+    return (...args) =>
+      void run(async () => {
+        if (project === null) return;
+        try {
+          await action(project.root, ...args);
+        } finally {
+          await openProject(project.root);
+        }
+      });
+  }
+
+  const sidebarActions: SidebarActions = {
+    open: (picked) => void run(() => openFromSidebar(picked)),
+    dailyNote: (folder) => void run(() => openDailyNote(folder)),
+    reveal: (target) => void run(() => revealItemInDir(target)),
+    closeProject: () => {
+      setProject(null);
+      localStorage.removeItem(LAST_PROJECT);
+    },
+    setSection: projectAction((root, section: Section) =>
+      addSection(root, section),
+    ),
+    removeSection: projectAction((root, folder: string) =>
+      removeSection(root, folder),
+    ),
+    newFolder: projectAction(async (root, folder: string, name: string) => {
+      await createFolder(root, folder, name);
+    }),
+    newFile: projectAction(async (root, folder: string, name: string) => {
+      const created = await createFile(root, folder, name);
+      if (await confirmDiscard()) await load(created);
+    }),
+    duplicate: projectAction(async (root, target: string) => {
+      await duplicateFile(root, target);
+    }),
+    rename: projectAction(async (root, target: string, name: string) => {
+      const renamed = await renameEntry(root, target, name);
+      // Keep editing the open file under its new path; unsaved edits stay.
+      if (within(path, target)) setPath(renamed + path.slice(target.length));
+    }),
+    trash: projectAction(async (root, entry: ProjectEntry) => {
+      const opened = within(path, entry.path);
+      const lost =
+        opened && dirty ? " As alterações não salvas serão perdidas." : "";
+      const what = entry.kind === "folder" ? "a pasta" : "o arquivo";
+      const confirmed = await ask(
+        `Mover ${what} "${entry.name}" para a Lixeira?${lost}`,
+        { title: "Ogam", kind: "warning", okLabel: "Mover para a Lixeira" },
+      );
+      if (!confirmed) return;
+      await trashEntry(root, entry.path);
+      if (opened) clearEditor();
+    }),
+  };
 
   async function saveFile(saveAs: boolean) {
     const target =
@@ -278,22 +349,12 @@ function App() {
       <div className="flex min-h-0 flex-1">
         {project !== null && sidebarOpen && (
           <Sidebar
+            root={project.root}
             name={fileName(project.root)}
             entries={project.entries}
             sections={project.sections}
-            onAddSection={(section) =>
-              void run(() =>
-                changeSections((root) => addSection(root, section)),
-              )
-            }
-            onRemoveSection={(folder) =>
-              void run(() =>
-                changeSections((root) => removeSection(root, folder)),
-              )
-            }
-            onDailyNote={(folder) => void run(() => openDailyNote(folder))}
             current={path}
-            onOpen={(picked) => void run(() => openFromSidebar(picked))}
+            actions={sidebarActions}
           />
         )}
         <main className="flex-1 overflow-y-auto">

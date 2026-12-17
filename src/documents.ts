@@ -75,3 +75,35 @@ export async function createDailyNote(
   await invoke("create_markdown", { path, content: `# ${date}\n` });
   return path;
 }
+
+export function createFile(
+  root: string,
+  folder: string,
+  name: string,
+): Promise<string> {
+  return invoke<string>("create_file", { root, folder, name });
+}
+
+export function createFolder(
+  root: string,
+  folder: string,
+  name: string,
+): Promise<string> {
+  return invoke<string>("create_folder", { root, folder, name });
+}
+
+export function renameEntry(
+  root: string,
+  path: string,
+  name: string,
+): Promise<string> {
+  return invoke<string>("rename_entry", { root, path, name });
+}
+
+export function duplicateFile(root: string, path: string): Promise<string> {
+  return invoke<string>("duplicate_file", { root, path });
+}
+
+export async function trashEntry(root: string, path: string): Promise<void> {
+  await invoke("trash_entry", { root, path });
+}

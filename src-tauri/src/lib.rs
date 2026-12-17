@@ -1,5 +1,6 @@
 mod documents;
 mod error;
+mod files;
 mod projects;
 mod sections;
 
@@ -41,6 +42,36 @@ async fn remove_section(root: PathBuf, folder: String) -> Result<(), AppError> {
     sections::remove(&root, &folder)
 }
 
+#[tauri::command]
+async fn create_file(root: PathBuf, folder: PathBuf, name: String) -> Result<PathBuf, AppError> {
+    files::create_file(&root, &folder, &name)
+}
+
+#[tauri::command]
+async fn create_folder(root: PathBuf, folder: PathBuf, name: String) -> Result<PathBuf, AppError> {
+    files::create_folder(&root, &folder, &name)
+}
+
+#[tauri::command]
+async fn rename_entry(root: PathBuf, path: PathBuf, name: String) -> Result<PathBuf, AppError> {
+    let from = files::inside(&root, &path)?;
+    let to = files::rename(&root, &path, &name)?;
+    sections::folder_renamed(&root, &from, &to)?;
+    Ok(to)
+}
+
+#[tauri::command]
+async fn duplicate_file(root: PathBuf, path: PathBuf) -> Result<PathBuf, AppError> {
+    files::duplicate(&root, &path)
+}
+
+#[tauri::command]
+async fn trash_entry(root: PathBuf, path: PathBuf) -> Result<(), AppError> {
+    let target = files::inside(&root, &path)?;
+    files::trash(&root, &path)?;
+    sections::folder_removed(&root, &target)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
@@ -54,6 +85,11 @@ pub fn run() {
             read_sections,
             add_section,
             remove_section,
+            create_file,
+            create_folder,
+            rename_entry,
+            duplicate_file,
+            trash_entry,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {
