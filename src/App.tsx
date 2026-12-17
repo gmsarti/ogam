@@ -24,6 +24,8 @@ import {
   type ProjectEntry,
   type Section,
 } from "./documents";
+import { quoteSelection } from "./comments";
+import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { FormattingMenu } from "./FormattingMenu";
 import { Palette, type PaletteCommand } from "./Palette";
 import { toBrowserUrl } from "./links";
@@ -100,6 +102,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
   const savedMarkdown = useRef("\n");
   const editor = useEditor({
@@ -176,6 +179,7 @@ function App() {
     savedMarkdown.current = toMarkdownFile(editor);
     setPath(picked);
     setDirty(false);
+    setDraft(null);
     if (project !== null && within(picked, project.root))
       rememberFile(project.root, picked);
   }
@@ -185,6 +189,7 @@ function App() {
     savedMarkdown.current = toMarkdownFile(editor);
     setPath(null);
     setDirty(false);
+    setDraft(null);
   }
 
   async function newFile() {
@@ -257,6 +262,16 @@ function App() {
     }),
   };
 
+  // Comments live in the project's .ogam/, so only files inside an open project have them.
+  const commentRoot =
+    project !== null && within(path, project.root) ? project.root : null;
+
+  function startComment() {
+    const quote = quoteSelection(editor.state);
+    if (commentRoot === null || quote.quote.trim() === "") return;
+    setDraft({ ...quote, at: editor.state.selection.from });
+  }
+
   async function saveFile(saveAs: boolean) {
     const target =
       saveAs || path === null
@@ -282,6 +297,11 @@ function App() {
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey)) return;
+    // By code: with Option held, macOS reports "µ" as the key.
+    if (event.altKey && event.code === "KeyM") {
+      event.preventDefault();
+      startComment();
+    }
     const key = event.key.toLowerCase();
     if (key === "n") {
       event.preventDefault();
@@ -425,11 +445,27 @@ function App() {
           />
         )}
         <main className="flex-1 overflow-y-auto">
-          <EditorContent
+          <div className="mx-auto flex justify-center">
+            <EditorContent
+              editor={editor}
+              className="max-w-3xl min-w-0 flex-1 px-8 py-12"
+            />
+            {commentRoot !== null && (
+              <CommentsMargin
+                key={path}
+                editor={editor}
+                root={commentRoot}
+                path={path ?? ""}
+                draft={draft}
+                closeDraft={() => setDraft(null)}
+                run={run}
+              />
+            )}
+          </div>
+          <FormattingMenu
             editor={editor}
-            className="mx-auto max-w-3xl px-8 py-12"
+            onComment={commentRoot === null ? undefined : startComment}
           />
-          <FormattingMenu editor={editor} />
         </main>
       </div>
       {paletteOpen && (

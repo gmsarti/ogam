@@ -14,12 +14,17 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { showMenu, type MenuEntry } from "./context-menu";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
+import type { Editor } from "@tiptap/react";
 
 vi.mock("./documents", () => ({
+  addComment: vi.fn(),
   addSection: vi.fn(),
   createDailyNote: vi.fn(),
   createFile: vi.fn(),
   createFolder: vi.fn(),
+  deleteComment: vi.fn(),
+  readComments: vi.fn(),
+  setCommentResolved: vi.fn(),
   duplicateFile: vi.fn(),
   renameEntry: vi.fn(),
   moveEntry: vi.fn(),
@@ -55,6 +60,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   docs.readSections.mockResolvedValue([]);
+  docs.readComments.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -578,4 +584,108 @@ test("the palette lists recently opened files first", async () => {
       name: "Mostrar/ocultar barra lateral",
     }).ariaSelected,
   ).toBe("true");
+});
+
+async function openProjectFile(markdown: string): Promise<Editor> {
+  const user = userEvent.setup();
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.readMarkdown.mockResolvedValue(markdown);
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Abrir pasta" }));
+  await user.click(await screen.findByRole("button", { name: "um" }));
+  await waitFor(() =>
+    expect(docs.readComments).toHaveBeenCalledWith(
+      "/livro",
+      "/livro/capitulos/um.md",
+    ),
+  );
+  const dom = screen.getByRole("textbox", { name: "Editor" });
+  return (dom as HTMLElement & { editor: Editor }).editor;
+}
+
+const comment: documents.Comment = {
+  id: "c1",
+  file: "capitulos/um.md",
+  quote: "vidro",
+  prefix: "O ",
+  suffix: " frio.",
+  body: "Mais tensão aqui.",
+  author: "Você",
+  created: new Date().toISOString(),
+  resolved: false,
+};
+
+test("comments on a selection from the bubble menu, then resolves it", async () => {
+  const user = userEvent.setup();
+  docs.addComment.mockResolvedValue(comment);
+  const editor = await openProjectFile("O vidro frio.\n");
+  act(() => {
+    editor.commands.focus();
+    editor.commands.setTextSelection({ from: 3, to: 8 });
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Comentar" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "Comentário" }),
+    "Mais tensão aqui.{Enter}",
+  );
+
+  expect(docs.addComment).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+    {
+      quote: "vidro",
+      prefix: "O ",
+      suffix: " frio.",
+      body: "Mais tensão aqui.",
+    },
+  );
+  const balloon = await screen.findByRole("article", {
+    name: "Comentário de Você",
+  });
+  expect(within(balloon).getByText(/agora/)).toBeTruthy();
+  expect(document.querySelector(".ogam-comment")?.textContent).toBe("vidro");
+
+  await user.click(within(balloon).getByRole("button", { name: "Resolver" }));
+  expect(docs.setCommentResolved).toHaveBeenCalledWith("/livro", "c1", true);
+  await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
+  expect(document.querySelector(".ogam-comment")).toBeNull();
+
+  await user.click(
+    screen.getByRole("checkbox", { name: "Mostrar resolvidos" }),
+  );
+  expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy();
+});
+
+test("a comment whose passage is gone is listed as sem âncora", async () => {
+  docs.readComments.mockResolvedValue([{ ...comment, quote: "pedra" }]);
+  await openProjectFile("O vidro frio.\n");
+
+  expect(await screen.findByText("Sem âncora")).toBeTruthy();
+  expect(screen.getByText("“pedra”")).toBeTruthy();
+  expect(document.querySelector(".ogam-comment")).toBeNull();
+});
+
+test("comments are disabled outside a project", async () => {
+  const user = userEvent.setup();
+  docs.pickMarkdownFile.mockResolvedValue("/notas/solta.md");
+  docs.readMarkdown.mockResolvedValue("Texto solto.\n");
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Abrir" }));
+  await screen.findByText("Texto solto.");
+
+  const dom = screen.getByRole("textbox", { name: "Editor" });
+  const editor = (dom as HTMLElement & { editor: Editor }).editor;
+  act(() => {
+    editor.commands.focus();
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+  });
+  const button = await screen.findByRole("button", { name: "Comentar" });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await user.click(button);
+  expect(screen.queryByRole("textbox", { name: "Comentário" })).toBeNull();
+  expect(
+    screen.queryByRole("complementary", { name: "Comentários" }),
+  ).toBeNull();
 });

@@ -94,3 +94,8 @@
   color: var(--color-muted);
   font-size: 0.85em;
 }
+
+.ogam-comment {
+  background: rgb(99 102 241 / 0.22);
+  border-bottom: 1px solid var(--color-accent);
+}

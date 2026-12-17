@@ -160,7 +160,7 @@ pub fn entry_changed(root: &Path, from: &Path, to: Option<&Path>) -> Result<(), 
 }
 
 /// `path` relative to the project root, `/`-separated; `None` outside it.
-fn relative(root: &Path, path: &Path) -> Option<String> {
+pub(crate) fn relative(root: &Path, path: &Path) -> Option<String> {
     let root = root.canonicalize().ok()?;
     let rel = path.strip_prefix(&root).ok()?;
     let parts: Vec<_> = rel.iter().map(|part| part.to_string_lossy()).collect();
