@@ -1,6 +1,15 @@
 import { useState, type DragEvent, type MouseEvent } from "react";
 import { showMenu, type MenuEntry } from "./context-menu";
 import type { ProjectEntry, Section, SectionKind } from "./documents";
+import {
+  ChevronIcon,
+  CloseIcon,
+  FileIcon,
+  FolderIcon,
+  KindIcon,
+  MoreIcon,
+  PlusIcon,
+} from "./icons";
 import { reorder, sortByOrder } from "./order";
 
 const SECTION_KINDS: Record<SectionKind, { label: string; folder: string }> = {
@@ -374,7 +383,7 @@ export function Sidebar({
               onClick={menu}
               className={rowActions}
             >
-              ⋯
+              <MoreIcon className="size-3.5" />
             </button>
           );
           if (entry.kind === "file") {
@@ -396,9 +405,12 @@ export function Sidebar({
                       onClick={() => actions.open(entry.path)}
                       onContextMenu={menu}
                       aria-current={entry.path === current ? "page" : undefined}
-                      className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left hover:bg-line aria-[current=page]:bg-line aria-[current=page]:text-accent"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-ink/85 hover:bg-line aria-[current=page]:bg-accent/15 aria-[current=page]:text-ink aria-[current=page]:ring-1 aria-[current=page]:ring-accent/40"
                     >
-                      {entry.name.replace(/\.md$/i, "")}
+                      <FileIcon className="size-3.5 text-muted" />
+                      <span className="truncate">
+                        {entry.name.replace(/\.md$/i, "")}
+                      </span>
                     </button>
                     {more}
                   </>
@@ -419,21 +431,24 @@ export function Sidebar({
                 <summary
                   onContextMenu={menu}
                   {...dnd}
-                  className={`${dropClass(entry.path)} group flex cursor-pointer list-none items-center gap-1 py-0.5 text-muted hover:text-ink [&::-webkit-details-marker]:hidden`}
+                  className={`${dropClass(entry.path)} group flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-1 text-ink/85 hover:bg-line [&::-webkit-details-marker]:hidden`}
                 >
                   {renaming ? (
                     <NameInput initial={entry.name} onDone={finishEditing} />
                   ) : (
                     <>
-                      <span
-                        aria-hidden
-                        className="w-3 shrink-0 text-sm transition-transform group-open/folder:rotate-90"
-                      >
-                        ▸
-                      </span>
+                      <ChevronIcon className="size-3 text-muted transition-transform group-open/folder:rotate-90" />
+                      {section !== undefined ? (
+                        <KindIcon
+                          kind={section.kind}
+                          className="size-3.5 text-accent"
+                        />
+                      ) : (
+                        <FolderIcon className="size-3.5 text-muted" />
+                      )}
                       <span className="truncate">{entry.name}</span>
                       {section !== undefined && (
-                        <span className="rounded bg-line px-1 text-xs">
+                        <span className="rounded bg-line px-1 text-[11px] text-muted">
                           {SECTION_KINDS[section.kind].label}
                         </span>
                       )}
@@ -445,7 +460,7 @@ export function Sidebar({
                             event.preventDefault();
                             actions.dailyNote(entry.name);
                           }}
-                          className="text-xs text-accent hover:underline"
+                          className="shrink-0 text-xs text-accent hover:underline"
                         >
                           + hoje
                         </button>
@@ -466,42 +481,56 @@ export function Sidebar({
   return (
     <nav
       aria-label="Projeto"
-      className="w-64 shrink-0 overflow-y-auto border-r border-line bg-surface py-3 pr-2 text-sm"
+      className="flex w-64 shrink-0 flex-col border-r border-line bg-surface text-sm"
     >
-      <div
-        onContextMenu={onMenu(rootMenu)}
-        onDragOver={(event) => {
-          if (drag === null || !canMoveInto(drag, root)) return;
-          event.preventDefault();
-          setDrop({ path: root, place: "into" });
-        }}
-        onDragLeave={() => setDrop(null)}
-        onDrop={(event) => {
-          event.preventDefault();
-          const moved = drag;
-          setDrag(null);
-          setDrop(null);
-          if (moved !== null && canMoveInto(moved, root))
-            actions.move(moved.path, root);
-        }}
-        className={`group mb-2 flex items-center px-3 ${dropClass(root)}`}
-      >
-        <h2 className="truncate font-medium">{name}</h2>
+      <div className="min-h-0 flex-1 overflow-y-auto py-3 pr-2">
+        <div
+          onContextMenu={onMenu(rootMenu)}
+          onDragOver={(event) => {
+            if (drag === null || !canMoveInto(drag, root)) return;
+            event.preventDefault();
+            setDrop({ path: root, place: "into" });
+          }}
+          onDragLeave={() => setDrop(null)}
+          onDrop={(event) => {
+            event.preventDefault();
+            const moved = drag;
+            setDrag(null);
+            setDrop(null);
+            if (moved !== null && canMoveInto(moved, root))
+              actions.move(moved.path, root);
+          }}
+          className={`group mb-1 flex items-center px-3 py-1 ${dropClass(root)}`}
+        >
+          <h2 className="truncate text-xs font-semibold tracking-wide text-muted uppercase">
+            {name}
+          </h2>
+          <button
+            type="button"
+            aria-label={`Ações de ${name}`}
+            onClick={onMenu(rootMenu)}
+            className={rowActions}
+          >
+            <MoreIcon className="size-3.5" />
+          </button>
+        </div>
+        {tree(entries, root)}
+      </div>
+      <div className="flex flex-col gap-1 border-t border-line px-3 py-2">
+        <AddSection
+          open={addingSection}
+          onToggle={setAddingSection}
+          onAdd={actions.setSection}
+        />
         <button
           type="button"
-          aria-label={`Ações de ${name}`}
-          onClick={onMenu(rootMenu)}
-          className={rowActions}
+          onClick={actions.closeProject}
+          className="flex items-center gap-2 py-1 text-xs text-muted hover:text-ink"
         >
-          ⋯
+          <CloseIcon className="size-3.5" />
+          Fechar projeto
         </button>
       </div>
-      {tree(entries, root)}
-      <AddSection
-        open={addingSection}
-        onToggle={setAddingSection}
-        onAdd={actions.setSection}
-      />
     </nav>
   );
 }
@@ -521,9 +550,10 @@ function AddSection({
     <details
       open={open}
       onToggle={(event) => onToggle(event.currentTarget.open)}
-      className="mt-4 px-3 text-xs text-muted"
+      className="text-xs text-muted"
     >
-      <summary className="cursor-pointer hover:text-ink">
+      <summary className="flex cursor-pointer list-none items-center gap-2 py-1 hover:text-ink [&::-webkit-details-marker]:hidden">
+        <PlusIcon className="size-3.5" />
         Adicionar seção
       </summary>
       <form
