@@ -12,7 +12,7 @@ import App from "./App";
 import * as documents from "./documents";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { showMenu, type MenuEntry } from "./context-menu";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
 import { DEFAULT_SETTINGS, settings, updateSettings } from "./settings";
@@ -45,6 +45,7 @@ vi.mock("./documents", () => ({
   searchProject: vi.fn(),
   replaceInProject: vi.fn(),
   readAsset: vi.fn(),
+  readImage: vi.fn(),
   saveAsset: vi.fn(),
   backlinks: vi.fn(),
   readRecovery: vi.fn(() => Promise.resolve(null)),
@@ -1650,4 +1651,69 @@ test("export commands show for an open document, and the whole Livro only inside
     "/livro/capitulos.html",
     "html",
   );
+});
+
+test("a change reported for a file left meanwhile does not replace the new one", async () => {
+  const disk = captureDiskChanges();
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.writeMarkdown.mockResolvedValue();
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  // The refresh of the tree is slow; another file opens before it ends.
+  let finishTree: (tree: typeof projectTree) => void = () => {};
+  docs.listProject.mockImplementationOnce(
+    () => new Promise((resolve) => (finishTree = resolve)),
+  );
+  docs.readMarkdown.mockResolvedValue("# Ideias\n");
+  await disk.emit(["/livro/capitulos/um.md"]);
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByRole("heading", { name: "Ideias" });
+  docs.readMarkdown.mockResolvedValue("# Um mudado\n");
+  await act(async () => finishTree(projectTree));
+
+  expect(screen.getByRole("heading", { name: "Ideias" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Um mudado" })).toBeNull();
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(docs.writeMarkdown).toHaveBeenCalled());
+  for (const [target, text] of docs.writeMarkdown.mock.calls)
+    expect([target, text]).not.toEqual([
+      "/livro/capitulos/um.md",
+      "# Ideias\n",
+    ]);
+});
+
+test("images in the sidebar open in a viewer, not in the editor", async () => {
+  const user = userEvent.setup();
+  // jsdom has no blob URLs.
+  Object.assign(URL, {
+    createObjectURL: vi.fn(() => "blob:foto"),
+    revokeObjectURL: vi.fn(),
+  });
+  docs.readImage.mockResolvedValue(new ArrayBuffer(4));
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue([
+    ...projectTree,
+    { kind: "image", name: "foto.png", path: "/livro/foto.png" },
+  ]);
+  render(<App />);
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
+  const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
+
+  await user.click(within(sidebar).getByRole("button", { name: "foto.png" }));
+  const viewer = await screen.findByRole("dialog", { name: "foto.png" });
+  expect(docs.readImage).toHaveBeenCalledWith("/livro", "/livro/foto.png");
+  expect(
+    await within(viewer).findByRole("img", { name: "foto.png" }),
+  ).toBeTruthy();
+  expect(docs.readMarkdown).not.toHaveBeenCalled();
+
+  await user.click(
+    within(viewer).getByRole("button", { name: "Mostrar no Finder" }),
+  );
+  expect(vi.mocked(revealItemInDir)).toHaveBeenCalledWith("/livro/foto.png");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "foto.png" })).toBeNull();
 });

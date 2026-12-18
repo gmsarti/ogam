@@ -104,6 +104,7 @@ pub(crate) fn markdown_files(root: &Path) -> Result<Vec<PathBuf>, AppError> {
             match entry {
                 Entry::Folder { children, .. } => walk(children, out),
                 Entry::File { path, .. } => out.push(path),
+                Entry::Image { .. } => {}
             }
         }
     }

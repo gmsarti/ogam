@@ -10,6 +10,12 @@ const EXTENSIONS: Record<string, string> = {
   "image/gif": "gif",
   "image/webp": "webp",
   "image/svg+xml": "svg",
+  "image/bmp": "bmp",
+  "image/x-icon": "ico",
+  "image/avif": "avif",
+  "image/tiff": "tiff",
+  "image/heic": "heic",
+  "image/heif": "heif",
 };
 
 // The open document: relative images resolve from it and new ones are saved for it.
@@ -36,7 +42,11 @@ export function setImageContext(
 export function mime(src: string): string {
   const ext = /\.(\w+)$/.exec(src)?.[1]?.toLowerCase();
   const type = Object.keys(EXTENSIONS).find((t) => EXTENSIONS[t] === ext);
-  return type ?? (ext === "jpeg" ? "image/jpeg" : "");
+  const alias: Record<string, string> = {
+    jpeg: "image/jpeg",
+    tif: "image/tiff",
+  };
+  return type ?? alias[ext ?? ""] ?? "";
 }
 
 function resolve(src: string): Promise<string> {

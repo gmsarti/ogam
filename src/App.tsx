@@ -74,6 +74,7 @@ import { findMatches, setSearch, type SearchQuery } from "./search";
 import { closeHistory } from "@tiptap/pm/history";
 import { StatusBar } from "./StatusBar";
 import { Versions } from "./Versions";
+import { ImageViewer } from "./ImageViewer";
 import { GoalPrompt } from "./GoalPrompt";
 import { documentGoal, setDocumentGoal } from "./goals";
 import { SettingsDialog } from "./SettingsDialog";
@@ -159,11 +160,20 @@ async function loadProject(root: string): Promise<Project> {
 }
 
 function App() {
-  const [path, setPath] = useState<string | null>(null);
+  const [path, setPathState] = useState<string | null>(null);
+  // The file the editor's text belongs to, changed in the same step as the text:
+  // the `path` state only catches up on the next render, and a save in between
+  // would write one file's text over another.
+  const docPath = useRef<string | null>(null);
+  function setPath(next: string | null) {
+    docPath.current = next;
+    setPathState(next);
+  }
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [viewedImage, setViewedImage] = useState<string | null>(null);
   const [tagPicker, setTagPicker] = useState(false);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [bookExport, setBookExport] = useState(false);
@@ -225,7 +235,7 @@ function App() {
   });
 
   async function confirmDiscard(): Promise<boolean> {
-    if (!dirty || (path !== null && (await autosave()))) return true;
+    if (!dirty || (docPath.current !== null && (await autosave()))) return true;
     const discard = await ask("Há alterações não salvas. Descartar?", {
       title: "Ogam",
       kind: "warning",
@@ -356,6 +366,7 @@ function App() {
     open: (picked) => void run(() => openFromSidebar(picked)),
     dailyNote: (folder) => void run(() => openDailyNote(folder)),
     reveal: (target) => void run(() => revealItemInDir(target)),
+    viewImage: (target) => setViewedImage(target),
     closeProject: () => {
       void autosave();
       setProject(null);
@@ -382,11 +393,13 @@ function App() {
     rename: projectAction(async (root, target: string, name: string) => {
       const renamed = await renameEntry(root, target, name);
       // Keep editing the open file under its new path; unsaved edits stay.
-      if (within(path, target)) setPath(renamed + path.slice(target.length));
+      const open = docPath.current;
+      if (within(open, target)) setPath(renamed + open.slice(target.length));
     }),
     move: projectAction(async (root, target: string, folder: string) => {
       const moved = await moveEntry(root, target, folder);
-      if (within(path, target)) setPath(moved + path.slice(target.length));
+      const open = docPath.current;
+      if (within(open, target)) setPath(moved + open.slice(target.length));
     }),
     setOrder: projectAction((root, folder: string, order: string[]) =>
       setOrder(root, folder, order),
@@ -493,9 +506,9 @@ function App() {
 
   async function saveFile(saveAs: boolean) {
     const target =
-      saveAs || path === null
+      saveAs || docPath.current === null
         ? await pickSavePath(project?.root ?? null)
-        : path;
+        : docPath.current;
     if (target === null) return;
     const content = toMarkdownFile(editor);
     await writeFile(target, content);
@@ -515,6 +528,8 @@ function App() {
       snapshotVersion(project.root, target, false).catch((err: unknown) =>
         console.error("versions", err),
       );
+    // Another file opened during the write: its bookkeeping is not this one's.
+    if (docPath.current !== target) return;
     savedMarkdown.current = content;
     saveFailed.current = false;
     dropRecovery();
@@ -524,9 +539,10 @@ function App() {
   async function autosave(): Promise<boolean> {
     const content = toMarkdownFile(editor);
     if (content === savedMarkdown.current) return true;
-    if (path !== null && autosaveOn) {
+    const target = docPath.current;
+    if (target !== null && autosaveOn) {
       try {
-        await writeFile(path, content);
+        await writeFile(target, content);
         setDirty(toMarkdownFile(editor) !== content);
         return true;
       } catch (err) {
@@ -536,7 +552,7 @@ function App() {
       }
     }
     hasRecovery.current = true;
-    await writeRecovery(path, content).catch((err: unknown) =>
+    await writeRecovery(target, content).catch((err: unknown) =>
       console.error("recovery", err),
     );
     return false;
@@ -568,11 +584,14 @@ function App() {
   /** Refreshes the tree and the open file after changes made outside the app. */
   async function diskChanged(paths: string[]) {
     if (project !== null) await openProject(project.root);
-    if (path === null || !paths.includes(path)) return;
+    // Read after the await: the user may have opened another file meanwhile.
+    const open = docPath.current;
+    if (open === null || !paths.includes(open)) return;
     let content: string;
     try {
-      content = await readMarkdown(path);
+      content = await readMarkdown(open);
     } catch {
+      if (docPath.current !== open) return;
       // shortcut: any read error counts as removed or renamed, upgrade when errors carry a code
       // Untitled, so autosave keeps a draft instead of recreating the old file.
       savedMarkdown.current = "";
@@ -585,7 +604,7 @@ function App() {
       });
       return;
     }
-    if (content === diskText.current) return;
+    if (docPath.current !== open || content === diskText.current) return;
     diskText.current = content;
     const edited = toMarkdownFile(editor) !== savedMarkdown.current;
     // Keeping the edits means the next save overwrites the outside change.
@@ -602,7 +621,7 @@ function App() {
       ))
     )
       return;
-    await load(path);
+    if (docPath.current === open) await load(open);
   }
 
   async function offerRecovery(found: Recovery | null) {
@@ -1134,6 +1153,14 @@ function App() {
           crumbs={crumbs}
           dirty={dirty}
           dailyGoal={daily}
+        />
+      )}
+      {viewedImage !== null && project !== null && (
+        <ImageViewer
+          root={project.root}
+          path={viewedImage}
+          reveal={(target) => void run(() => revealItemInDir(target))}
+          close={() => setViewedImage(null)}
         />
       )}
       {versionsOpen && commentRoot !== null && path !== null && (

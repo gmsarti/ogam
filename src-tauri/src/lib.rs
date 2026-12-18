@@ -171,6 +171,12 @@ async fn read_asset(
     assets::read(root.as_deref(), &file, &src).map(tauri::ipc::Response::new)
 }
 
+/// Raw bytes of an image of the project, shown by the image viewer.
+#[tauri::command]
+async fn read_image(root: PathBuf, path: PathBuf) -> Result<tauri::ipc::Response, AppError> {
+    assets::read_in_project(&root, &path).map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 async fn backlinks(root: PathBuf, path: PathBuf) -> Result<Vec<search::FileMatches>, AppError> {
     links::backlinks(&root, &path)
@@ -277,6 +283,7 @@ pub fn run() {
             replace_in_project,
             save_asset,
             read_asset,
+            read_image,
             backlinks,
             read_tags,
             write_draft,

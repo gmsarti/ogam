@@ -28,6 +28,7 @@ export function filterTree(
   keep: string[],
 ): ProjectEntry[] {
   return entries.flatMap((entry): ProjectEntry[] => {
+    if (entry.kind === "image") return [];
     if (entry.kind === "file") return keep.includes(entry.path) ? [entry] : [];
     const children = filterTree(entry.children, keep);
     return children.length > 0 ? [{ ...entry, children }] : [];

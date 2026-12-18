@@ -5,10 +5,13 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
+// Formats WebKit on macOS draws in an <img>.
+const IMAGE_EXTENSIONS: [&str; 13] = [
+    "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif", "tif", "tiff", "heic", "heif",
+];
 const MAX_BYTES: usize = 20 * 1024 * 1024;
 
-fn is_image(path: &Path) -> bool {
+pub(crate) fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| IMAGE_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
@@ -136,6 +139,21 @@ pub fn read(root: Option<&Path>, file: &Path, src: &str) -> Result<Vec<u8>, AppE
     fs::read(&target).map_err(|err| AppError::from_io(&target, err))
 }
 
+/// The bytes of an image file of the project, for the image viewer.
+pub fn read_in_project(root: &Path, path: &Path) -> Result<Vec<u8>, AppError> {
+    let target = inside(root, path)?;
+    if !is_image(&target) {
+        return Err(AppError::NotImage);
+    }
+    let size = fs::metadata(&target)
+        .map_err(|err| AppError::from_io(&target, err))?
+        .len();
+    if size > MAX_BYTES as u64 {
+        return Err(AppError::TooLarge);
+    }
+    fs::read(&target).map_err(|err| AppError::from_io(&target, err))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +264,24 @@ mod tests {
             relative(Path::new("/p"), Path::new("/p/assets/x.png")),
             "assets/x.png"
         );
+    }
+
+    #[test]
+    fn reads_project_images_only() {
+        let (_dir, root, file) = project();
+        fs::write(root.join("anim.GIF"), b"GIF89a").unwrap();
+        fs::write(root.join("foto.heic"), b"h").unwrap();
+        assert_eq!(
+            read_in_project(&root, &root.join("anim.GIF")).unwrap(),
+            b"GIF89a"
+        );
+        assert!(read_in_project(&root, &root.join("foto.heic")).is_ok());
+        assert!(matches!(
+            read_in_project(&root, &file),
+            Err(AppError::NotImage)
+        ));
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("x.png"), b"x").unwrap();
+        assert!(read_in_project(&root, &outside.path().join("x.png")).is_err());
     }
 }

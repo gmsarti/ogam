@@ -42,6 +42,7 @@ export function pickFolder(): Promise<string | null> {
 
 export type ProjectEntry =
   | { kind: "file"; name: string; path: string }
+  | { kind: "image"; name: string; path: string }
   | { kind: "folder"; name: string; path: string; children: ProjectEntry[] };
 
 export function listProject(root: string): Promise<ProjectEntry[]> {
@@ -239,6 +240,11 @@ export function saveAsset(
 }
 
 /** The bytes of the image at `src`, relative to `file`. */
+/** The bytes of an image file of the project (for the image viewer). */
+export function readImage(root: string, path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("read_image", { root, path });
+}
+
 export function readAsset(
   root: string | null,
   file: string,
