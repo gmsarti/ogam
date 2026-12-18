@@ -1,7 +1,9 @@
 use crate::documents;
 use crate::error::AppError;
 use crate::files;
+use crate::links;
 use crate::projects::{self, Entry};
+use crate::versions;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -27,12 +29,29 @@ pub struct Match {
     pub(crate) before: String,
     pub(crate) text: String,
     pub(crate) after: String,
+    /// Inside a `[[link]]` up to its `|`: a replace there changes where the link points.
+    pub(crate) link: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct FileMatches {
     pub(crate) path: PathBuf,
     pub(crate) matches: Vec<Match>,
+}
+
+/// A file changed by a replace and the version holding its text from before.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Saved {
+    path: PathBuf,
+    id: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Replaced {
+    count: usize,
+    /// Occurrences left alone because they are inside a link.
+    kept: usize,
+    versions: Vec<Saved>,
 }
 
 #[derive(Debug, Serialize)]
@@ -94,7 +113,12 @@ pub(crate) fn snippet(line: &[char], number: usize, from: usize, to: usize) -> M
         before,
         text: line[from..to].iter().collect(),
         after,
+        link: false,
     }
+}
+
+fn overlaps(ranges: &[(usize, usize)], from: usize, to: usize) -> bool {
+    ranges.iter().any(|&(start, end)| from < end && to > start)
 }
 
 /// The project's `.md` files in tree order (hidden folders and `.ogam/` skipped).
@@ -128,12 +152,15 @@ pub fn search(root: &Path, query: &Query) -> Result<Results, AppError> {
         let mut matches = Vec::new();
         'lines: for (index, line) in content.lines().enumerate() {
             let chars: Vec<char> = line.chars().collect();
+            let targets = links::targets(&chars);
             for (from, to) in find(&chars, query) {
                 if total == MAX_MATCHES {
                     results.truncated = true;
                     break 'lines;
                 }
-                matches.push(snippet(&chars, index + 1, from, to));
+                let mut found = snippet(&chars, index + 1, from, to);
+                found.link = overlaps(&targets, from, to);
+                matches.push(found);
                 total += 1;
             }
         }
@@ -148,18 +175,24 @@ pub fn search(root: &Path, query: &Query) -> Result<Results, AppError> {
 }
 
 /// Replaces every occurrence in `file`, or in every `.md` file of the project
-/// when `file` is `None`, writing each changed file atomically. Returns the count.
+/// when `file` is `None`, writing each changed file atomically after keeping a
+/// version of it. Occurrences inside a link's target are kept unless `links`.
 pub fn replace(
     root: &Path,
     query: &Query,
     replacement: &str,
     file: Option<&Path>,
-) -> Result<usize, AppError> {
+    links: bool,
+) -> Result<Replaced, AppError> {
     let targets = match file {
         Some(file) => vec![files::inside(root, file)?],
         None => markdown_files(root)?,
     };
-    let mut count = 0;
+    let mut done = Replaced {
+        count: 0,
+        kept: 0,
+        versions: Vec::new(),
+    };
     for path in targets {
         let content = match documents::read(&path) {
             Ok(content) => content,
@@ -167,24 +200,42 @@ pub fn replace(
             Err(_) if file.is_none() => continue,
             Err(err) => return Err(err),
         };
-        // The query has no line breaks, so matching the whole text equals matching line by line.
-        let chars: Vec<char> = content.chars().collect();
-        let found = find(&chars, query);
-        if found.is_empty() {
+        let mut out = String::with_capacity(content.len());
+        let mut count = 0;
+        // Line by line, like search, so the links found are the same.
+        for line in content.split_inclusive('\n') {
+            let chars: Vec<char> = line.chars().collect();
+            let kept = if links {
+                Vec::new()
+            } else {
+                links::targets(&chars)
+            };
+            let mut last = 0;
+            for (from, to) in find(&chars, query) {
+                if overlaps(&kept, from, to) {
+                    done.kept += 1;
+                    continue;
+                }
+                out.extend(&chars[last..from]);
+                out.push_str(replacement);
+                last = to;
+                count += 1;
+            }
+            out.extend(&chars[last..]);
+        }
+        if count == 0 {
             continue;
         }
-        let mut out = String::with_capacity(content.len());
-        let mut last = 0;
-        for &(from, to) in &found {
-            out.extend(&chars[last..from]);
-            out.push_str(replacement);
-            last = to;
+        if let Some(id) = versions::snapshot(root, &path, true)? {
+            done.versions.push(Saved {
+                path: path.clone(),
+                id,
+            });
         }
-        out.extend(&chars[last..]);
         documents::write(&path, &out)?;
-        count += found.len();
+        done.count += count;
     }
-    Ok(count)
+    Ok(done)
 }
 
 #[cfg(test)]
@@ -257,6 +308,7 @@ mod tests {
                 before: "Gato_".to_owned(),
                 text: "preto".to_owned(),
                 after: " e Gatos.".to_owned(),
+                link: false,
             }]
         );
         let long: Vec<char> = format!("{}alvo{}", "a ".repeat(50), "b".repeat(100))
@@ -279,8 +331,8 @@ mod tests {
     #[test]
     fn replaces_in_the_project_only_in_markdown() {
         let (_dir, root) = project();
-        let count = replace(&root, &query("gato", false, false), "cão", None).unwrap();
-        assert_eq!(count, 3);
+        let done = replace(&root, &query("gato", false, false), "cão", None, false).unwrap();
+        assert_eq!((done.count, done.kept), (3, 0));
         assert_eq!(
             fs::read_to_string(root.join("notas/um.md")).unwrap(),
             "O cão.\ncão_preto e cãos.\n"
@@ -299,7 +351,7 @@ mod tests {
         fs::write(root.join("dois.md"), "gato gato").unwrap();
         let q = query("gato", false, true);
         assert_eq!(
-            replace(&root, &q, "cão", Some(&root.join("dois.md"))),
+            replace(&root, &q, "cão", Some(&root.join("dois.md")), false).map(|d| d.count),
             Ok(2)
         );
         assert_eq!(fs::read_to_string(root.join("dois.md")).unwrap(), "cão cão");
@@ -309,14 +361,53 @@ mod tests {
         );
 
         assert_eq!(
-            replace(&root, &q, "cão", Some(&root.join("gato.txt"))),
+            replace(&root, &q, "cão", Some(&root.join("gato.txt")), false),
             Err(AppError::NotMarkdown)
         );
         let outside = dir.path().parent().unwrap().join("fora.md");
         assert_eq!(
-            replace(&root, &q, "cão", Some(&root.join("..").join("fora.md"))),
+            replace(
+                &root,
+                &q,
+                "cão",
+                Some(&root.join("..").join("fora.md")),
+                false
+            ),
             Err(AppError::OutsideProject)
         );
         assert!(!outside.exists());
+    }
+
+    #[test]
+    fn links_are_kept_unless_asked_and_versions_hold_the_old_text() {
+        let (_dir, root) = project();
+        let cena = root.join("cena.md");
+        let before = "Helena viu [[Helena]] e [[Ana|a Helena]].\n";
+        fs::write(&cena, before).unwrap();
+        let q = query("Helena", true, false);
+
+        let found = search(&root, &q).unwrap();
+        let links: Vec<bool> = found.files[0].matches.iter().map(|m| m.link).collect();
+        assert_eq!(links, [false, true, false]);
+
+        let done = replace(&root, &q, "Lia", None, false).unwrap();
+        assert_eq!((done.count, done.kept), (2, 1));
+        assert_eq!(
+            fs::read_to_string(&cena).unwrap(),
+            "Lia viu [[Helena]] e [[Ana|a Lia]].\n"
+        );
+        assert_eq!(done.versions.len(), 1);
+        assert_eq!(done.versions[0].path, cena);
+        assert_eq!(
+            versions::read(&root, &cena, &done.versions[0].id).unwrap(),
+            before
+        );
+
+        let done = replace(&root, &q, "Lia", None, true).unwrap();
+        assert_eq!((done.count, done.kept), (1, 0));
+        assert_eq!(
+            fs::read_to_string(&cena).unwrap(),
+            "Lia viu [[Lia]] e [[Ana|a Lia]].\n"
+        );
     }
 }

@@ -67,7 +67,8 @@ fn ids(dir: &Path) -> Result<Vec<String>, AppError> {
 
 /// Copies the file's saved text into its versions folder, unless it equals the
 /// newest snapshot or (without `force`) that one is less than 5 minutes old.
-pub fn snapshot(root: &Path, path: &Path, force: bool) -> Result<(), AppError> {
+/// Returns the id of the snapshot holding the text now, unless it was skipped.
+pub fn snapshot(root: &Path, path: &Path, force: bool) -> Result<Option<String>, AppError> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| AppError::Io)?
@@ -75,29 +76,35 @@ pub fn snapshot(root: &Path, path: &Path, force: bool) -> Result<(), AppError> {
     snapshot_at(root, path, force, now)
 }
 
-fn snapshot_at(root: &Path, path: &Path, force: bool, now: u64) -> Result<(), AppError> {
+fn snapshot_at(
+    root: &Path,
+    path: &Path,
+    force: bool,
+    now: u64,
+) -> Result<Option<String>, AppError> {
     let (dir, file) = dir(root, path)?;
     let content = documents::read(&file)?;
     let ids = ids(&dir)?;
     if let Some(newest) = ids.last() {
         if !force && *newest > id_at(now.saturating_sub(INTERVAL)) {
-            return Ok(());
+            return Ok(None);
         }
         let same =
             fs::read_to_string(dir.join(format!("{newest}.md"))).is_ok_and(|text| text == content);
         if same {
-            return Ok(());
+            return Ok(Some(newest.clone()));
         }
     }
     fs::create_dir_all(&dir).map_err(|err| AppError::from_io(&dir, err))?;
-    write_atomic(&dir.join(format!("{}.md", id_at(now))), &content)?;
+    let id = id_at(now);
+    write_atomic(&dir.join(format!("{id}.md")), &content)?;
     for old in ids.iter().take((ids.len() + 1).saturating_sub(KEEP)) {
         let old = dir.join(format!("{old}.md"));
         if let Err(err) = fs::remove_file(&old) {
             eprintln!("could not prune {}: {err}", old.display());
         }
     }
-    Ok(())
+    Ok(Some(id))
 }
 
 /// Moves the snapshots of a renamed or moved file or folder (`from`, `to`:
@@ -264,6 +271,14 @@ mod tests {
         for id in ["../../../um", "20261218-143200.md", "x"] {
             assert_eq!(read(&root, &file, id), Err(AppError::NotFound));
         }
+    }
+
+    #[test]
+    fn returns_the_id_holding_the_text() {
+        let (_dir, root, file) = project("um");
+        assert_eq!(snapshot_at(&root, &file, false, T), Ok(Some(id_at(T))));
+        assert_eq!(snapshot_at(&root, &file, false, T + 1), Ok(None));
+        assert_eq!(snapshot_at(&root, &file, true, T + 2), Ok(Some(id_at(T))));
     }
 
     #[test]

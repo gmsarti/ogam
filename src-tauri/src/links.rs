@@ -34,6 +34,17 @@ fn links(line: &[char]) -> Vec<(usize, usize, String)> {
     found
 }
 
+/// Char ranges a replace must not touch without asking: each link up to its `|`.
+pub(crate) fn targets(line: &[char]) -> Vec<(usize, usize)> {
+    links(line)
+        .into_iter()
+        .map(|(start, end, _)| {
+            let bar = line[start..end].iter().position(|&c| c == '|');
+            (start, bar.map_or(end, |i| start + i))
+        })
+        .collect()
+}
+
 /// The file `name` points to from `from`: same file name without `.md`, ignoring case,
 /// preferring `from`'s folder, then the shortest path.
 fn resolve<'a>(files: &'a [PathBuf], from: &Path, name: &str) -> Option<&'a PathBuf> {
@@ -154,6 +165,9 @@ mod tests {
         );
         let chars: Vec<char> = "é [[Ação|x]]".chars().collect();
         assert_eq!(links(&chars), [(2, 12, "Ação".to_owned())]);
+        assert_eq!(targets(&chars), [(2, 8)]);
+        let chars: Vec<char> = "[[Ana]] x".chars().collect();
+        assert_eq!(targets(&chars), [(0, 7)]);
         assert_eq!(names("[[[a]]"), ["a"]);
     }
 

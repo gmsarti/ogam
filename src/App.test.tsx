@@ -950,8 +950,20 @@ const gatoResults: documents.SearchResults = {
     {
       path: "/livro/capitulos/um.md",
       matches: [
-        { line: 1, before: "Um ", text: "gato", after: " e outro gato." },
-        { line: 1, before: "Um gato e outro ", text: "gato", after: "." },
+        {
+          line: 1,
+          before: "Um ",
+          text: "gato",
+          after: " e outro gato.",
+          link: false,
+        },
+        {
+          line: 1,
+          before: "Um gato e outro ",
+          text: "gato",
+          after: ".",
+          link: false,
+        },
       ],
     },
   ],
@@ -1007,7 +1019,11 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
   const user = userEvent.setup();
   docs.searchProject.mockResolvedValue(gatoResults);
   docs.readMarkdown.mockResolvedValue("Um gato e outro gato.\n");
-  docs.replaceInProject.mockResolvedValue(2);
+  docs.replaceInProject.mockResolvedValue({
+    count: 2,
+    kept: 0,
+    versions: [{ path: "/livro/capitulos/um.md", id: "20261218-143200" }],
+  });
   const sidebar = await openTestProject();
   await user.click(within(sidebar).getByRole("button", { name: "um" }));
   await screen.findByText("Um gato e outro gato.");
@@ -1050,7 +1066,7 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
 
   expect(await screen.findByText("Um cão e outro cão.")).toBeTruthy();
   expect(ask).toHaveBeenCalledWith(
-    'Substituir 2 ocorrências em 1 arquivo por "cão"? Isso não pode ser desfeito com ⌘Z.',
+    'Substituir 2 ocorrências em 1 arquivo por "cão"? Uma versão de cada arquivo é guardada antes, para desfazer.',
     expect.anything(),
   );
   expect(docs.replaceInProject).toHaveBeenCalledWith(
@@ -1058,8 +1074,32 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
     { text: "gato", caseSensitive: false, wholeWord: false },
     "cão",
     null,
+    false,
   );
   expect(within(panel).getByText("2 ocorrências substituídas.")).toBeTruthy();
+
+  // Undo writes back the version kept before, after keeping the replaced text too.
+  docs.readVersion.mockResolvedValue("Um gato e outro gato.\n");
+  docs.readMarkdown.mockResolvedValue("Um gato e outro gato.\n");
+  await user.click(
+    within(panel).getByRole("button", { name: "Desfazer substituição" }),
+  );
+  expect(await screen.findByText("Um gato e outro gato.")).toBeTruthy();
+  expect(docs.readVersion).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+    "20261218-143200",
+  );
+  expect(docs.snapshotVersion).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+    true,
+  );
+  expect(docs.writeMarkdown).toHaveBeenLastCalledWith(
+    "/livro/capitulos/um.md",
+    "Um gato e outro gato.\n",
+  );
+  expect(within(panel).getByText("Substituição desfeita.")).toBeTruthy();
 
   // One file: no confirmation.
   await user.click(
@@ -1071,9 +1111,73 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
       expect.anything(),
       "cão",
       "/livro/capitulos/um.md",
+      false,
     ),
   );
   expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test("replacing inside [[links]] in the project needs its own confirmation", async () => {
+  const user = userEvent.setup();
+  docs.searchProject.mockResolvedValue({
+    files: [
+      {
+        path: "/livro/capitulos/um.md",
+        matches: [
+          {
+            line: 1,
+            before: "",
+            text: "Ana",
+            after: " e [[Ana]]",
+            link: false,
+          },
+          { line: 1, before: "Ana e [[", text: "Ana", after: "]]", link: true },
+        ],
+      },
+    ],
+    truncated: false,
+  });
+  docs.replaceInProject.mockResolvedValue({ count: 1, kept: 1, versions: [] });
+  vi.mocked(ask).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await openTestProject();
+
+  await user.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
+  const panel = screen.getByRole("search", { name: "Buscar no projeto" });
+  await user.type(
+    within(panel).getByRole("textbox", { name: "Buscar" }),
+    "Ana",
+  );
+  await user.click(
+    within(panel).getByRole("button", { name: "Mostrar substituir" }),
+  );
+  await user.type(
+    within(panel).getByRole("textbox", { name: "Substituir por" }),
+    "Lia",
+  );
+  await within(panel).findByText("2 resultados em 1 arquivo");
+  await user.click(
+    within(panel).getByRole("button", { name: "Substituir todos" }),
+  );
+
+  expect(
+    await within(panel).findByText(
+      "1 ocorrência substituída. 1 em link mantida.",
+    ),
+  ).toBeTruthy();
+  expect(ask).toHaveBeenLastCalledWith(
+    "1 ocorrência está dentro de [[links]]. Alterar também? Esses links passam a apontar para outro documento.",
+    expect.objectContaining({ cancelLabel: "Manter os links" }),
+  );
+  expect(docs.replaceInProject).toHaveBeenCalledWith(
+    "/livro",
+    expect.anything(),
+    "Lia",
+    null,
+    false,
+  );
+  expect(
+    within(panel).queryByRole("button", { name: "Desfazer substituição" }),
+  ).toBeNull();
 });
 
 test("Cmd+click on a [[link]] opens its file or offers to create it", async () => {
@@ -1138,7 +1242,9 @@ test("the references panel lists files linking here and opens them", async () =>
   docs.backlinks.mockResolvedValue([
     {
       path: "/livro/ideias.md",
-      matches: [{ line: 2, before: "ver ", text: "[[um]]", after: " já" }],
+      matches: [
+        { line: 2, before: "ver ", text: "[[um]]", after: " já", link: false },
+      ],
     },
   ]);
   await openProjectFile("# Um\n");

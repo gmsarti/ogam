@@ -143,15 +143,17 @@ async fn search_project(root: PathBuf, query: search::Query) -> Result<search::R
     search::search(&root, &query)
 }
 
-/// Replaces in one file of the project, or in all of them when `file` is absent.
+/// Replaces in one file of the project, or in all of them when `file` is absent;
+/// inside link targets only when `links`.
 #[tauri::command]
 async fn replace_in_project(
     root: PathBuf,
     query: search::Query,
     replacement: String,
     file: Option<PathBuf>,
-) -> Result<usize, AppError> {
-    search::replace(&root, &query, &replacement, file.as_deref())
+    links: bool,
+) -> Result<search::Replaced, AppError> {
+    search::replace(&root, &query, &replacement, file.as_deref(), links)
 }
 
 /// Saves an image in the project's `assets/` (or next to `file`); returns its path relative to `file`.
@@ -189,7 +191,7 @@ async fn backlinks(root: PathBuf, path: PathBuf) -> Result<Vec<search::FileMatch
 /// Keeps a local copy of the saved file; `force` skips the 5-minute interval.
 #[tauri::command]
 async fn snapshot_version(root: PathBuf, path: PathBuf, force: bool) -> Result<(), AppError> {
-    versions::snapshot(&root, &path, force)
+    versions::snapshot(&root, &path, force).map(|_| ())
 }
 
 #[tauri::command]
