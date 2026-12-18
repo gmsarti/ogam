@@ -37,7 +37,6 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// `<project>/.ogam/versions/<path relative to the project>/`.
-// shortcut: renaming or moving a file leaves its snapshots under the old path, upgrade when Git history replaces this in Etapa 3
 fn dir(root: &Path, path: &Path) -> Result<(PathBuf, PathBuf), AppError> {
     let root = root
         .canonicalize()
@@ -99,6 +98,45 @@ fn snapshot_at(root: &Path, path: &Path, force: bool, now: u64) -> Result<(), Ap
         }
     }
     Ok(())
+}
+
+/// Moves the snapshots of a renamed or moved file or folder (`from`, `to`:
+/// canonical paths inside `root`) along with it.
+pub fn entry_changed(root: &Path, from: &Path, to: &Path) -> Result<(), AppError> {
+    let root = root
+        .canonicalize()
+        .map_err(|err| AppError::from_io(root, err))?;
+    let (Ok(old), Ok(new)) = (from.strip_prefix(&root), to.strip_prefix(&root)) else {
+        return Err(AppError::OutsideProject);
+    };
+    let versions = root.join(".ogam").join("versions");
+    let old = versions.join(old);
+    if !old.exists() {
+        return Ok(());
+    }
+    merge(&old, &versions.join(new))
+}
+
+/// Moves `from` to `to`; when a folder `to` already exists (snapshots of a
+/// former namesake), moves what is inside `from` into it instead.
+fn merge(from: &Path, to: &Path) -> Result<(), AppError> {
+    // Same folder: a case-only rename on a case-insensitive disk.
+    let same = to.canonicalize().ok()
+        == Some(
+            from.canonicalize()
+                .map_err(|err| AppError::from_io(from, err))?,
+        );
+    if same || from.is_file() || !to.is_dir() {
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|err| AppError::from_io(parent, err))?;
+        }
+        return fs::rename(from, to).map_err(|err| AppError::from_io(from, err));
+    }
+    for entry in fs::read_dir(from).map_err(|err| AppError::from_io(from, err))? {
+        let entry = entry.map_err(|err| AppError::from_io(from, err))?;
+        merge(&entry.path(), &to.join(entry.file_name()))?;
+    }
+    fs::remove_dir(from).map_err(|err| AppError::from_io(from, err))
 }
 
 /// The file's snapshots, newest first.
@@ -226,6 +264,38 @@ mod tests {
         for id in ["../../../um", "20261218-143200.md", "x"] {
             assert_eq!(read(&root, &file, id), Err(AppError::NotFound));
         }
+    }
+
+    #[test]
+    fn snapshots_follow_renamed_files_and_moved_folders() {
+        let (_dir, root, file) = project("um");
+        snapshot_at(&root, &file, false, T).unwrap();
+        let renamed = root.join("cap/dois.md");
+        fs::rename(&file, &renamed).unwrap();
+        entry_changed(&root, &file, &renamed).unwrap();
+        assert_eq!(ids_of(&root, &renamed), [id_at(T)]);
+        assert!(!root.join(".ogam/versions/cap/um.md").exists());
+
+        // Into a folder that already has snapshots of a former namesake.
+        fs::create_dir_all(root.join(".ogam/versions/livro/cap/dois.md")).unwrap();
+        fs::write(
+            root.join(".ogam/versions/livro/cap/dois.md/20200101-000000.md"),
+            "velho",
+        )
+        .unwrap();
+        fs::create_dir(root.join("livro")).unwrap();
+        fs::rename(root.join("cap"), root.join("livro/cap")).unwrap();
+        entry_changed(&root, &root.join("cap"), &root.join("livro/cap")).unwrap();
+        let moved = root.join("livro/cap/dois.md");
+        assert_eq!(
+            ids_of(&root, &moved),
+            [id_at(T), "20200101-000000".to_owned()]
+        );
+        assert!(!root.join(".ogam/versions/cap").exists());
+
+        // Nothing to move.
+        entry_changed(&root, &root.join("nada.md"), &root.join("outro.md")).unwrap();
+        assert!(!root.join(".ogam/versions/outro.md").exists());
     }
 
     #[test]

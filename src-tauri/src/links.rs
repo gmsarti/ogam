@@ -2,6 +2,7 @@ use crate::documents;
 use crate::error::AppError;
 use crate::files;
 use crate::search::{self, FileMatches};
+use crate::versions;
 use std::path::{Path, PathBuf};
 
 /// Every `[[name]]` or `[[name|text]]` in `line`: its char range and the trimmed name.
@@ -83,6 +84,58 @@ pub fn backlinks(root: &Path, target: &Path) -> Result<Vec<FileMatches>, AppErro
     Ok(results)
 }
 
+/// After the file `from` was renamed to `to` (canonical paths), points the links
+/// that reached `from` to the new name, keeping their text after `|`.
+/// Each changed file gets a version first.
+pub fn retarget(root: &Path, from: &Path, to: &Path) -> Result<(), AppError> {
+    let (Some(old), Some(new)) = (from.file_stem(), to.file_stem()) else {
+        return Ok(());
+    };
+    let new = new.to_string_lossy();
+    // Links ignore case, so a case-only rename breaks none.
+    if to.is_dir() || old.to_string_lossy().to_lowercase() == new.to_lowercase() {
+        return Ok(());
+    }
+    let root = root
+        .canonicalize()
+        .map_err(|err| AppError::from_io(root, err))?;
+    // Resolve the links as they were before the rename.
+    let files: Vec<PathBuf> = search::markdown_files(&root)?
+        .into_iter()
+        .map(|f| if f == to { from.to_path_buf() } else { f })
+        .collect();
+    for path in &files {
+        let real = if path == from { to } else { path.as_path() };
+        // An unreadable file (not UTF-8, …) is skipped; read() logs why.
+        let Ok(content) = documents::read(real) else {
+            continue;
+        };
+        let mut out = String::with_capacity(content.len());
+        for line in content.split_inclusive('\n') {
+            let chars: Vec<char> = line.chars().collect();
+            let mut last = 0;
+            for (start, end, name) in links(&chars) {
+                if resolve(&files, path, &name).is_none_or(|p| p != from) {
+                    continue;
+                }
+                let alias: String = chars[start + 2..end - 2]
+                    .iter()
+                    .skip_while(|&&c| c != '|')
+                    .collect();
+                out.extend(&chars[last..start]);
+                out.push_str(&format!("[[{new}{alias}]]"));
+                last = end;
+            }
+            out.extend(&chars[last..]);
+        }
+        if out != content {
+            versions::snapshot(&root, real, true)?;
+            documents::write(real, &out)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,6 +201,51 @@ mod tests {
         assert_eq!(
             backlinks(&root, &root.join("..").join("ana.md")).err(),
             Some(AppError::OutsideProject)
+        );
+    }
+
+    #[test]
+    fn renaming_points_the_links_to_the_new_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir(root.join("outra")).unwrap();
+        fs::write(root.join("Helena.md"), "Eu, [[Helena]].\n").unwrap();
+        fs::write(
+            root.join("cena.md"),
+            "[[helena]] e [[ Helena | a moça ]],\r\nnão [[Pedro]].\n",
+        )
+        .unwrap();
+        // Its own namesake takes the links of its folder.
+        fs::write(root.join("outra/Helena.md"), "").unwrap();
+        fs::write(root.join("outra/x.md"), "[[Helena]]").unwrap();
+        let untouched = "Sem links.\n";
+        fs::write(root.join("nada.md"), untouched).unwrap();
+
+        let (from, to) = (root.join("Helena.md"), root.join("Helena Duarte.md"));
+        fs::rename(&from, &to).unwrap();
+        retarget(&root, &from, &to).unwrap();
+
+        let read = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(read("Helena Duarte.md"), "Eu, [[Helena Duarte]].\n");
+        assert_eq!(
+            read("cena.md"),
+            "[[Helena Duarte]] e [[Helena Duarte| a moça ]],\r\nnão [[Pedro]].\n"
+        );
+        assert_eq!(read("outra/x.md"), "[[Helena]]");
+        assert_eq!(read("nada.md"), untouched);
+        assert_eq!(backlinks(&root, &to).unwrap().len(), 1);
+        // The old text was kept as a version.
+        let versions = versions::list(&root, &root.join("cena.md")).unwrap();
+        assert_eq!(versions.len(), 1);
+        assert!(
+            versions::read(&root, &root.join("cena.md"), &versions[0].id)
+                .unwrap()
+                .starts_with("[[helena]]")
+        );
+        assert!(
+            versions::list(&root, &root.join("nada.md"))
+                .unwrap()
+                .is_empty()
         );
     }
 }

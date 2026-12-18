@@ -380,6 +380,7 @@ test("renaming the open file keeps it open under the new name", async () => {
   const user = userEvent.setup();
   docs.readMarkdown.mockResolvedValue("# Um\n");
   docs.renameEntry.mockResolvedValue("/livro/capitulos/Capítulo 1.md");
+  docs.backlinks.mockResolvedValue([]);
   const sidebar = await openTestProject();
   await user.click(within(sidebar).getByRole("button", { name: "um" }));
   await screen.findByRole("heading", { name: "Um" });
@@ -397,6 +398,48 @@ test("renaming the open file keeps it open under the new name", async () => {
     "Capítulo 1",
   );
   expect(await screen.findByText("Capítulo 1.md")).toBeTruthy();
+});
+
+test("renaming a file with links to it asks before updating them", async () => {
+  const user = userEvent.setup();
+  docs.backlinks.mockResolvedValue([
+    { path: "/livro/capitulos/dois.md", matches: [] },
+    { path: "/livro/notas.md", matches: [] },
+  ]);
+  vi.mocked(ask).mockResolvedValue(false);
+  const sidebar = await openTestProject();
+
+  fireEvent.contextMenu(within(sidebar).getByRole("button", { name: "um" }));
+  act(() => chooseMenu("Renomear"));
+  const input = within(sidebar).getByRole("textbox", { name: "Nome" });
+  await user.clear(input);
+  await user.type(input, "Prólogo{Enter}");
+
+  await waitFor(() =>
+    expect(ask).toHaveBeenCalledWith(
+      "Renomear e atualizar os links em 2 documentos?",
+      expect.objectContaining({ okLabel: "Renomear e atualizar" }),
+    ),
+  );
+  expect(docs.backlinks).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+  );
+  expect(docs.renameEntry).not.toHaveBeenCalled();
+
+  vi.mocked(ask).mockResolvedValue(true);
+  fireEvent.contextMenu(within(sidebar).getByRole("button", { name: "um" }));
+  act(() => chooseMenu("Renomear"));
+  const again = within(sidebar).getByRole("textbox", { name: "Nome" });
+  await user.clear(again);
+  await user.type(again, "Prólogo{Enter}");
+  await waitFor(() =>
+    expect(docs.renameEntry).toHaveBeenCalledWith(
+      "/livro",
+      "/livro/capitulos/um.md",
+      "Prólogo",
+    ),
+  );
 });
 
 test("moving the open file to the trash asks first and clears the editor", async () => {

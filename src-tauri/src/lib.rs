@@ -76,6 +76,8 @@ async fn rename_entry(root: PathBuf, path: PathBuf, name: String) -> Result<Path
     let to = files::rename(&root, &path, &name)?;
     sections::entry_changed(&root, &from, Some(&to))?;
     comments::entry_changed(&root, &from, Some(&to))?;
+    versions::entry_changed(&root, &from, &to)?;
+    links::retarget(&root, &from, &to)?;
     Ok(to)
 }
 
@@ -102,6 +104,8 @@ async fn move_entry(root: PathBuf, path: PathBuf, folder: PathBuf) -> Result<Pat
     let to = files::move_to(&root, &path, &folder)?;
     sections::entry_changed(&root, &from, Some(&to))?;
     comments::entry_changed(&root, &from, Some(&to))?;
+    // Links name files without their folder, so moving breaks none.
+    versions::entry_changed(&root, &from, &to)?;
     Ok(to)
 }
 
