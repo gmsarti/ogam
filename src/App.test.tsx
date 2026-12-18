@@ -551,7 +551,7 @@ test("the palette runs commands and closes with Esc", async () => {
   const user = userEvent.setup();
   await openTestProject();
 
-  await user.click(screen.getByRole("button", { name: "Ir para arquivo…" }));
+  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
   await user.type(
     screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
     "barra lateral",
@@ -742,4 +742,81 @@ test("Cmd+F finds in the file and Cmd+Alt+F replaces all", async () => {
 
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("search")).toBeNull();
+});
+
+test("the start screen lists recent projects and reopens them", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const start = screen.getByRole("heading", { name: "Ogam" });
+  expect(start).toBeTruthy();
+  expect(
+    screen.queryByRole("region", { name: "Projetos recentes" }),
+  ).toBeNull();
+
+  // Opening and closing a project puts it in the list.
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.readSections.mockResolvedValue([{ folder: "capitulos", kind: "livro" }]);
+  await user.click(screen.getByRole("button", { name: /Abrir pasta/ }));
+  const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Fechar projeto" }),
+  );
+
+  const recent = await screen.findByRole("region", {
+    name: "Projetos recentes",
+  });
+  expect(within(recent).getByText("Livro")).toBeTruthy();
+  await user.click(within(recent).getByRole("button", { name: /^livro/ }));
+  expect(
+    await screen.findByRole("navigation", { name: "Projeto" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Ogam" })).toBeNull();
+});
+
+test("a recent project that no longer opens leaves the list", async () => {
+  const user = userEvent.setup();
+  localStorage.setItem(
+    "ogam.recentProjects",
+    JSON.stringify([
+      { root: "/sumiu", kinds: [], opened: new Date().toISOString() },
+    ]),
+  );
+  docs.listProject.mockRejectedValue("Arquivo não encontrado.");
+  render(<App />);
+
+  const recent = screen.getByRole("region", { name: "Projetos recentes" });
+  await user.click(within(recent).getByRole("button", { name: /^sumiu/ }));
+  await waitFor(() =>
+    expect(message).toHaveBeenCalledWith("Arquivo não encontrado.", {
+      title: "Ogam",
+      kind: "error",
+    }),
+  );
+  expect(
+    screen.queryByRole("region", { name: "Projetos recentes" }),
+  ).toBeNull();
+});
+
+test("Novo documento leaves the start screen for the editor", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: /Novo documento/ }));
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Ogam" })).toBeNull(),
+  );
+  expect(screen.getByRole("contentinfo")).toBeTruthy();
+});
+
+test("the palette goes back to the start screen", async () => {
+  const user = userEvent.setup();
+  await openTestProject();
+  expect(screen.queryByRole("heading", { name: "Ogam" })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("inicial{Enter}");
+
+  expect(await screen.findByRole("heading", { name: "Ogam" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
+  expect(localStorage.getItem("ogam.lastProject")).toBeNull();
 });

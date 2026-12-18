@@ -29,11 +29,17 @@ import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { setAppMenu } from "./context-menu";
 import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
-import { FileIcon, Logo, MarginIcon, SearchIcon, SidebarIcon } from "./icons";
+import { FileIcon, Logo, MarginIcon, SidebarIcon } from "./icons";
 import { Palette, type PaletteCommand } from "./Palette";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
+import {
+  forgetProject,
+  recentProjects,
+  rememberProject,
+} from "./recent-projects";
 import { StatusBar } from "./StatusBar";
+import { Welcome } from "./Welcome";
 import {
   editorExtensions,
   fromMarkdownFile,
@@ -58,7 +64,7 @@ function fileName(path: string | null): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-// shortcut: localStorage in the app's webview data, upgrade to a recent-projects list in 2.2
+// The project open at quit, reopened on start; the full list is in recent-projects.ts.
 const LAST_PROJECT = "ogam.lastProject";
 
 // Per project root, most recent first.
@@ -109,6 +115,11 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(true);
+  // The start screen shows until a file, a new document or a project is opened.
+  const [pastStart, setPastStart] = useState(
+    () => localStorage.getItem(LAST_PROJECT) !== null,
+  );
+  const [recent, setRecent] = useState(recentProjects);
   // `focus` changes on every Cmd+F so an open bar takes the focus back.
   const [find, setFind] = useState<{
     replace: boolean;
@@ -162,9 +173,29 @@ function App() {
     await load(picked);
   }
 
+  function showProject(opened: Project) {
+    setProject(opened);
+    localStorage.setItem(LAST_PROJECT, opened.root);
+    rememberProject(
+      opened.root,
+      opened.sections.map((s) => s.kind),
+    );
+    setRecent(recentProjects());
+  }
+
   async function openProject(root: string) {
-    setProject(await loadProject(root));
-    localStorage.setItem(LAST_PROJECT, root);
+    showProject(await loadProject(root));
+  }
+
+  // A recent project that fails to open (moved, deleted) leaves the list.
+  async function openRecent(root: string) {
+    try {
+      await openProject(root);
+    } catch (err) {
+      forgetProject(root);
+      setRecent(recentProjects());
+      throw err;
+    }
   }
 
   // With no folder given (the shortcut), uses the first Diário section.
@@ -193,6 +224,7 @@ function App() {
     setPath(picked);
     setDirty(false);
     setDraft(null);
+    setPastStart(true);
     if (project !== null && within(picked, project.root))
       rememberFile(project.root, picked);
   }
@@ -205,8 +237,19 @@ function App() {
     setDraft(null);
   }
 
+  // Closes the document and the project (asking about unsaved changes).
+  async function goHome() {
+    if (!(await confirmDiscard())) return;
+    clearEditor();
+    setProject(null);
+    setPastStart(false);
+    localStorage.removeItem(LAST_PROJECT);
+  }
+
   async function newFile() {
-    if (await confirmDiscard()) clearEditor();
+    if (!(await confirmDiscard())) return;
+    clearEditor();
+    setPastStart(true);
   }
 
   // Each action changes the disk through Rust, then reloads the tree.
@@ -230,6 +273,7 @@ function App() {
     reveal: (target) => void run(() => revealItemInDir(target)),
     closeProject: () => {
       setProject(null);
+      setPastStart(false);
       localStorage.removeItem(LAST_PROJECT);
     },
     setSection: projectAction((root, section: Section) =>
@@ -280,6 +324,7 @@ function App() {
     project !== null && within(path, project.root) ? project.root : null;
 
   const showSidebar = project !== null && sidebarOpen;
+  const showWelcome = project === null && path === null && !pastStart;
   // project / folders / file, without the .md
   const crumbs = [
     ...(commentRoot !== null && project !== null && path !== null
@@ -383,6 +428,7 @@ function App() {
     { label: "Buscar no arquivo", run: () => openFind(false) },
     { label: "Substituir no arquivo", run: () => openFind(true) },
     { label: "Novo documento", run: () => void run(newFile) },
+    { label: "Ir para a página inicial", run: () => void run(goHome) },
     { label: "Abrir pasta…", run: () => void run(openFolder) },
     { label: "Salvar", run: () => void run(() => saveFile(false)) },
     {
@@ -401,8 +447,9 @@ function App() {
     const last = localStorage.getItem(LAST_PROJECT);
     if (last === null) return;
     // Forgotten so a moved folder doesn't fail on every start; the error is still shown.
-    loadProject(last).then(setProject, async (err: unknown) => {
+    loadProject(last).then(showProject, async (err: unknown) => {
       localStorage.removeItem(LAST_PROJECT);
+      setPastStart(false);
       await message(
         `Não foi possível reabrir o projeto ${last}: ${String(err)}`,
         {
@@ -458,8 +505,16 @@ function App() {
           data-tauri-drag-region
           className={`flex h-full shrink-0 items-center gap-2 pr-2 pl-24 ${showSidebar ? "w-64 border-r border-line" : ""}`}
         >
-          <Logo />
-          <span className="font-semibold">Ogam</span>
+          <button
+            type="button"
+            aria-label="Paleta de comandos"
+            title="Buscar arquivos e comandos (⌘P)"
+            onClick={() => setPaletteOpen(true)}
+            className="-ml-1 flex items-center gap-2 rounded-md px-1 py-0.5 hover:bg-line"
+          >
+            <Logo />
+            <span className="font-semibold">Ogam</span>
+          </button>
           {project !== null && (
             <button
               type="button"
@@ -478,26 +533,20 @@ function App() {
           data-tauri-drag-region
           className="flex h-full min-w-0 flex-1 items-center gap-3 px-3"
         >
-          <span className="flex min-w-0 items-center gap-2 rounded-md bg-line/60 px-2.5 py-1">
-            <FileIcon className="size-3.5 text-muted" />
-            <span className="truncate">{fileName(path)}</span>
-            {dirty && (
-              <span aria-label="Alterações não salvas" className="text-accent">
-                ●
-              </span>
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            className="flex items-center gap-2 rounded-md px-2 py-1 text-muted hover:bg-line hover:text-ink"
-          >
-            <SearchIcon className="size-3.5" />
-            <kbd aria-hidden="true" className="text-xs">
-              ⌘P
-            </kbd>
-            Ir para arquivo…
-          </button>
+          {!showWelcome && (
+            <span className="flex min-w-0 items-center gap-2 rounded-md bg-line/60 px-2.5 py-1">
+              <FileIcon className="size-3.5 text-muted" />
+              <span className="truncate">{fileName(path)}</span>
+              {dirty && (
+                <span
+                  aria-label="Alterações não salvas"
+                  className="text-accent"
+                >
+                  ●
+                </span>
+              )}
+            </span>
+          )}
           {commentRoot !== null && (
             <button
               type="button"
@@ -524,7 +573,23 @@ function App() {
             actions={sidebarActions}
           />
         )}
-        <main className="relative flex-1 overflow-y-auto">
+        {showWelcome && (
+          <div className="flex-1 overflow-y-auto">
+            <Welcome
+              recent={recent}
+              openFolder={() => void run(openFolder)}
+              newFile={() => void run(newFile)}
+              openFile={() => void run(openFile)}
+              openProject={(root) => void run(() => openRecent(root))}
+              forget={(root) => {
+                forgetProject(root);
+                setRecent(recentProjects());
+              }}
+            />
+          </div>
+        )}
+        {/* Hidden, not unmounted: the editor keeps its state behind the start screen. */}
+        <main hidden={showWelcome} className="relative flex-1 overflow-y-auto">
           {find !== null && (
             <div className="sticky top-0 z-20 flex justify-end px-4 pt-3">
               <FindBar
@@ -558,7 +623,9 @@ function App() {
           />
         </main>
       </div>
-      <StatusBar editor={editor} crumbs={crumbs} dirty={dirty} />
+      {!showWelcome && (
+        <StatusBar editor={editor} crumbs={crumbs} dirty={dirty} />
+      )}
       {paletteOpen && (
         <Palette
           root={project?.root ?? null}
