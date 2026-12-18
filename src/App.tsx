@@ -73,6 +73,7 @@ import {
 import { findMatches, setSearch, type SearchQuery } from "./search";
 import { closeHistory } from "@tiptap/pm/history";
 import { StatusBar } from "./StatusBar";
+import { saveStatus, type SaveState } from "./save-status";
 import { Versions } from "./Versions";
 import { ImageViewer } from "./ImageViewer";
 import { GoalPrompt } from "./GoalPrompt";
@@ -204,6 +205,9 @@ function App() {
   const diskText = useRef<string | null>(null);
   // An autosave error is shown once, not on every pause in typing.
   const saveFailed = useRef(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "failed">(
+    "idle",
+  );
   const hasRecovery = useRef(false);
   const { autosave: autosaveOn, dailyGoal: daily } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -315,6 +319,7 @@ function App() {
     dropRecovery();
     setPath(picked);
     setDirty(false);
+    setSaveState("idle");
     setDraft(null);
     setPastStart(true);
     if (project !== null && within(picked, project.root))
@@ -428,6 +433,15 @@ function App() {
 
   const showSidebar = project !== null && sidebarOpen;
   const showWelcome = project === null && path === null && !pastStart;
+  const save: SaveState = {
+    titled: path !== null,
+    dirty,
+    saving: saveState === "saving",
+    failed: saveState === "failed",
+    autosave: autosaveOn,
+  };
+  // An untitled document stays unwritten until "Salvar como…", so it keeps the dot.
+  const unsavedDot = dirty && (path === null || saveStatus(save)?.alert);
   // project / folders / file, without the .md
   const crumbs = [
     ...(commentRoot !== null && project !== null && path !== null
@@ -522,7 +536,14 @@ function App() {
   async function writeFile(target: string, content: string) {
     // Set first: the watcher reports this write while it is still in flight.
     diskText.current = content;
-    await writeMarkdown(target, content);
+    setSaveState("saving");
+    try {
+      await writeMarkdown(target, content);
+    } catch (err) {
+      setSaveState("failed");
+      throw err;
+    }
+    setSaveState("idle");
     // A failed copy never fails the save.
     if (project !== null && within(target, project.root))
       snapshotVersion(project.root, target, false).catch((err: unknown) =>
@@ -992,11 +1013,11 @@ function App() {
           data-tauri-drag-region
           className="flex h-full min-w-0 flex-1 items-center gap-3 px-3"
         >
-          {!showWelcome && (
+          {!showWelcome && (path !== null || dirty) && (
             <span className="flex min-w-0 items-center gap-2 rounded-md bg-line/60 px-2.5 py-1">
               <FileIcon className="size-3.5 text-muted" />
               <span className="truncate">{fileName(path)}</span>
-              {dirty && (
+              {unsavedDot && (
                 <span
                   aria-label="Alterações não salvas"
                   className="text-accent"
@@ -1156,7 +1177,8 @@ function App() {
         <StatusBar
           editor={editor}
           crumbs={crumbs}
-          dirty={dirty}
+          save={save}
+          saveAs={() => void run(() => saveFile(true))}
           dailyGoal={daily}
         />
       )}

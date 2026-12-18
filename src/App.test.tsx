@@ -146,11 +146,13 @@ test("New clears the document and forgets the file path", async () => {
   await user.keyboard("{Meta>}n{/Meta}");
 
   await waitFor(() =>
-    expect(
-      within(screen.getByRole("banner")).getByText("Sem título"),
-    ).toBeTruthy(),
+    expect(screen.queryByRole("heading", { name: "Capítulo" })).toBeNull(),
   );
-  expect(screen.queryByRole("heading", { name: "Capítulo" })).toBeNull();
+  // Empty and untitled: no tab and no save status until something is typed.
+  expect(
+    within(screen.getByRole("banner")).queryByText("Sem título"),
+  ).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() => expect(docs.pickSavePath).toHaveBeenCalled());
 });
@@ -419,9 +421,15 @@ test("moving the open file to the trash asks first and clears the editor", async
   await waitFor(() =>
     expect(docs.trashEntry).toHaveBeenCalledWith("/livro", "/livro/ideias.md"),
   );
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("banner")).queryByText("ideias.md"),
+    ).toBeNull(),
+  );
   expect(
-    await within(screen.getByRole("banner")).findByText("Sem título"),
-  ).toBeTruthy();
+    within(screen.getByRole("banner")).queryByText("Sem título"),
+  ).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("creating a file inside a folder opens it", async () => {
@@ -1252,13 +1260,21 @@ function captureDiskChanges(): { emit: (paths: string[]) => Promise<void> } {
 test("autosaves a titled document two seconds after the last edit", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = await openTestFile("Texto\n");
+  let finish = () => {};
+  docs.writeMarkdown.mockImplementation(
+    () => new Promise<void>((resolve) => (finish = resolve)),
+  );
   await typeAtEnd(user, " novo");
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  // Calm while autosave is pending: no alert on every key.
+  expect(screen.getByRole("status").textContent).toBe("Editado");
+  expect(screen.queryByLabelText("Alterações não salvas")).toBeNull();
 
   await act(() => vi.advanceTimersByTimeAsync(1900));
   expect(docs.writeMarkdown).not.toHaveBeenCalled();
   await act(() => vi.advanceTimersByTimeAsync(200));
   expect(docs.writeMarkdown).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("status").textContent).toBe("Salvando…");
+  await act(async () => finish());
   expect(docs.writeMarkdown).toHaveBeenCalledWith(
     "/notes/capitulo.md",
     "Texto novo\n",
@@ -1277,7 +1293,15 @@ test("an untitled document is kept as a recovery draft, not written", async () =
 
   expect(docs.writeRecovery).toHaveBeenCalledWith(null, "rascunho\n");
   expect(docs.writeMarkdown).not.toHaveBeenCalled();
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  const status = screen.getByRole("status");
+  expect(within(status).getByText("Ainda não salvo")).toBeTruthy();
+  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
+
+  docs.pickSavePath.mockResolvedValue(null);
+  await user.click(
+    within(status).getByRole("button", { name: "Salvar como…" }),
+  );
+  expect(docs.pickSavePath).toHaveBeenCalled();
 });
 
 test("a failing autosave is reported once, stays dirty and keeps a draft", async () => {
@@ -1295,7 +1319,8 @@ test("a failing autosave is reported once, stays dirty and keeps a draft", async
     "/notes/capitulo.md",
     "Texto ab\n",
   );
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Não salvo");
+  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
   docs.writeMarkdown.mockReset();
 });
 
@@ -1370,7 +1395,7 @@ test("offers to recover a draft on start and saves it to its file", async () => 
   expect(vi.mocked(ask).mock.calls[0][0]).toMatch(
     /^Encontramos um texto não salvo de 18\/12\/2026.*Recuperar\?$/,
   );
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Editado");
 
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() =>
@@ -1456,7 +1481,9 @@ test("a file removed outside keeps its text as an unsaved document", async () =>
   expect(
     within(screen.getByRole("banner")).getByText("Sem título"),
   ).toBeTruthy();
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  expect(
+    within(screen.getByRole("status")).getByText("Ainda não salvo"),
+  ).toBeTruthy();
 });
 
 test("restores a previous version in one undo step and snapshots on save", async () => {
@@ -1487,7 +1514,7 @@ test("restores a previous version in one undo step and snapshots on save", async
   );
   expect(await screen.findByRole("heading", { name: "Antes" })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Editado");
   act(() => {
     editor.commands.undo();
   });
