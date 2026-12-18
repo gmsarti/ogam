@@ -32,7 +32,7 @@ test("resolves ignoring case, the same folder first, then the shortest path", ()
 
 test("[[links]] round-trip unchanged, brackets unescaped", () => {
   const markdown =
-    "Ver [[Bruno]], [[ana|a Ana]] e [[nome_x]] mas *a* \\[b\\].\n\n- [[Bruno]] na lista\n";
+    "Ver [[Bruno]], [[ana|a Ana]] e [[nome_x]] mas *a* [b].\n\n- [[Bruno]] na lista\n";
   expect(toMarkdownFile(load(markdown))).toBe(markdown);
 });
 
