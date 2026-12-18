@@ -75,14 +75,18 @@ export function diagramError(message: string): {
   return { title, excerpt };
 }
 
-async function render(container: HTMLElement, code: string): Promise<void> {
+async function render(
+  container: HTMLElement,
+  drawing: HTMLElement,
+  code: string,
+): Promise<void> {
   try {
     const mermaid = await loadMermaid();
     // shortcut: diagrams already drawn keep the old theme until edited or the file is reopened
     initialize(mermaid);
     const { svg } = await mermaid.render(`ogam-mermaid-${nextId++}`, code);
     container.classList.remove("is-error");
-    container.innerHTML = svg;
+    drawing.innerHTML = svg;
   } catch (error) {
     // No stack traces in the UI; the excerpt in monospace so "^" points at the column.
     const { title, excerpt } = diagramError(
@@ -97,8 +101,57 @@ async function render(container: HTMLElement, code: string): Promise<void> {
       message.append(pre);
     }
     container.classList.add("is-error");
-    container.replaceChildren(message);
+    drawing.replaceChildren(message);
   }
+}
+
+function button(label: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.className = "text-muted hover:text-ink";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/** The diagram at its real size in a modal, scrollable both ways; like ImageViewer. */
+function openViewer(svg: SVGSVGElement, edit: () => void): void {
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-label", "Diagrama");
+  dialog.className =
+    "ogam-mermaid-viewer m-auto max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-lg border border-line bg-surface p-0 text-sm text-ink shadow-2xl outline-none backdrop:bg-black/60 open:flex";
+  const header = document.createElement("div");
+  header.className = "flex items-center gap-3 border-b border-line px-4 py-2";
+  const title = document.createElement("h2");
+  title.className = "min-w-0 flex-1 truncate font-medium";
+  title.textContent = "Diagrama";
+  header.append(
+    title,
+    button("Editar", () => {
+      dialog.close();
+      edit();
+    }),
+    button("Fechar", () => dialog.close()),
+  );
+  const body = document.createElement("div");
+  body.className = "min-h-0 flex-1 overflow-auto bg-canvas p-4";
+  const copy = svg.cloneNode(true) as SVGSVGElement;
+  // Mermaid caps the width to fit the column; here the diagram keeps its own size.
+  copy.style.maxWidth = "none";
+  const [, , width, height] = (copy.getAttribute("viewBox") ?? "").split(" ");
+  if (width && height) {
+    copy.setAttribute("width", width);
+    copy.setAttribute("height", height);
+  }
+  body.append(copy);
+  dialog.append(header, body);
+  // A click on the backdrop lands on the dialog itself.
+  dialog.addEventListener("mousedown", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function widget(index: number, code: string) {
@@ -110,19 +163,33 @@ function widget(index: number, code: string) {
     }
     const { timers, lastHtml } = state;
     const container = document.createElement("div");
-    container.className = "ogam-mermaid";
-    container.setAttribute("role", "button");
-    container.setAttribute("aria-label", "Editar diagrama");
+    container.className = "ogam-mermaid group relative";
     container.contentEditable = "false";
-    container.innerHTML = lastHtml.get(index) ?? "";
-    container.addEventListener("mousedown", (event) => {
+    const drawing = document.createElement("div");
+    // Full width, so mermaid's width="100%" has the column to fill.
+    drawing.className = "flex w-full justify-center";
+    drawing.innerHTML = lastHtml.get(index) ?? "";
+    const edit = () => {
       const pos = getPos();
       if (pos === undefined) return;
-      event.preventDefault();
       // End of the code, inside the block: the code shows up for editing.
       const selection = TextSelection.create(view.state.doc, pos - 1);
       view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
       view.focus();
+    };
+    const editButton = button("Editar", edit);
+    editButton.setAttribute("aria-label", "Editar diagrama");
+    editButton.className =
+      "ogam-mermaid-edit absolute top-1 right-1 rounded border border-line bg-surface px-2 py-0.5 text-xs text-muted opacity-0 group-hover:opacity-100 group-[.is-error]:hidden hover:text-ink focus-visible:opacity-100";
+    container.append(drawing, editButton);
+    container.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      // The button edits on its own click, from the mouse or the keyboard.
+      if (event.target === editButton) return;
+      const svg = drawing.querySelector("svg");
+      // A broken diagram has nothing to show: its code is what needs work.
+      if (svg === null) edit();
+      else openViewer(svg, edit);
     });
     // The first render of a block is immediate; later ones wait for a pause in typing.
     clearTimeout(timers.get(index));
@@ -133,8 +200,8 @@ function widget(index: number, code: string) {
           timers.delete(index);
           // A widget that left the editor (block deleted, editor closed) has nothing to show.
           if (view.isDestroyed || container.parentNode === null) return;
-          void render(container, code).then(() =>
-            lastHtml.set(index, container.innerHTML),
+          void render(container, drawing, code).then(() =>
+            lastHtml.set(index, drawing.innerHTML),
           );
         },
         lastHtml.has(index) ? DEBOUNCE_MS : 0,
