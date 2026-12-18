@@ -1,4 +1,5 @@
 import { useEditorState, type Editor } from "@tiptap/react";
+import { writingModes } from "./writing-modes";
 
 const count = new Intl.NumberFormat("pt-BR");
 
@@ -17,6 +18,10 @@ export function StatusBar({
     editor,
     selector: ({ editor }) =>
       editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n"),
+  });
+  const { focus, typewriter } = useEditorState({
+    editor,
+    selector: ({ editor }) => writingModes(editor.state),
   });
   const words = text.split(/\s+/).filter(Boolean).length;
   const characters = text.replace(/\n/g, "").length;
@@ -40,6 +45,8 @@ export function StatusBar({
       <span>{count.format(characters)} caracteres</span>
       <span aria-hidden="true">·</span>
       <span>Markdown</span>
+      {focus && <span className="text-accent">Foco</span>}
+      {typewriter && <span className="text-accent">Máquina de escrever</span>}
       <span className={`ml-auto ${dirty ? "text-accent" : ""}`}>
         {dirty ? "Não salvo" : "Salvo"}
       </span>

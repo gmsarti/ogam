@@ -5,7 +5,14 @@ import StarterKit from "@tiptap/starter-kit";
 import { CommentHighlights } from "./comments";
 import { docForSave, LinkReveal } from "./link-reveal";
 import { HeadingFolds } from "./folds";
+import { Images } from "./images";
+import { MermaidDiagrams } from "./mermaid";
 import { SearchHighlights } from "./search";
+import { tableExtensions } from "./tables";
+import { unescapeWikiLinks, WikiLinks } from "./wiki-links";
+import { WritingModesExtension } from "./writing-modes";
+import { Spellcheck } from "./spellcheck";
+import { MultiCursor } from "./multicursor";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
 const MarkdownLinkInput = Extension.create({
@@ -35,13 +42,23 @@ export const editorExtensions = [
   StarterKit.configure({
     underline: false,
     link: { openOnClick: false, autolink: true },
+    // The frontmatter is a code block too, so it is not spell-checked either.
+    codeBlock: { HTMLAttributes: { spellcheck: "false" } },
+    code: { HTMLAttributes: { spellcheck: "false" } },
   }),
   Markdown,
+  Images,
   MarkdownLinkInput,
   LinkReveal,
   CommentHighlights,
   SearchHighlights,
   HeadingFolds,
+  ...tableExtensions,
+  MermaidDiagrams,
+  WikiLinks,
+  WritingModesExtension,
+  Spellcheck,
+  MultiCursor,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 
@@ -86,7 +103,7 @@ function unwrapSelfLinks(markdown: string): string {
   return markdown
     .split(FENCED_CODE)
     .map((part, index) =>
-      index % 2 === 1 ? part : part.replace(SELF_LINK, "$1"),
+      index % 2 === 1 ? part : unescapeWikiLinks(part.replace(SELF_LINK, "$1")),
     )
     .join("");
 }

@@ -80,6 +80,14 @@ body {
   font-weight: 600;
 }
 
+.ogam-editor .tableWrapper {
+  overflow-x: auto;
+}
+
+.ogam-editor .selectedCell {
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+
 .ogam-editor ul {
   list-style: disc;
   padding-left: 1.5em;
@@ -159,6 +167,16 @@ body {
   color: var(--color-canvas);
 }
 
+/* Extra Cmd+D ranges (see multicursor.ts), drawn like the native selection and caret. */
+.ogam-multi-selection {
+  background: Highlight;
+}
+
+.ogam-multi-caret {
+  margin-right: -1px;
+  border-left: 1px solid currentColor;
+}
+
 /* Heading folds (see folds.ts): a chevron in the left gutter, hidden blocks stay in the file. */
 .ogam-editor :is(h1, h2, h3, h4, h5, h6) {
   position: relative;
@@ -199,4 +217,81 @@ body {
 
 .ogam-folded {
   display: none;
+}
+
+/* Images (see images.ts); a missing one shows its path. */
+.ogam-editor .ogam-image img {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.ogam-editor .ogam-image.ProseMirror-selectednode img {
+  outline: 2px solid var(--color-accent);
+}
+
+.ogam-editor .ogam-image-missing {
+  border: 1px dashed var(--color-line);
+  border-radius: 4px;
+  padding: 0.1em 0.4em;
+  color: var(--color-muted);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.8em;
+}
+
+/* Mermaid diagrams (see mermaid.ts): the code hides unless being edited or broken */
+.ogam-editor
+  pre.ogam-mermaid-source-hidden:not(:has(+ .ogam-mermaid.is-error)) {
+  display: none;
+}
+
+.ogam-mermaid {
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+}
+
+.ogam-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.ogam-mermaid-error {
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  padding: 0.4em 0.8em;
+  color: var(--color-muted);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+}
+
+/* [[links]] (see wiki-links.ts): literal text styled as a link, the file is unchanged. */
+.ogam-wikilink {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.ogam-wikilink-missing {
+  color: var(--color-muted);
+  text-decoration-style: dashed;
+}
+
+.ogam-wikilink-bracket {
+  opacity: 0.45;
+  text-decoration: none;
+}
+
+/* Writing modes (see writing-modes.ts): focus dims every block but the cursor's. */
+.ogam-editor.focus-mode > * {
+  opacity: 0.3;
+  transition: opacity 200ms ease;
+}
+
+.ogam-editor.focus-mode > .is-current {
+  opacity: 1;
+}
+
+/* Typewriter: room for the first and last lines to reach the middle of the screen. */
+.ogam-editor.typewriter {
+  padding-block: 40vh;
 }

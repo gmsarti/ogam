@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type KeyboardEvent } from "react";
 import type { ProjectEntry } from "./documents";
-import { fuzzyScore } from "./fuzzy";
+import { files, fuzzyScore, ranked, type FileItem } from "./fuzzy";
 
 export interface PaletteCommand {
   label: string;
@@ -22,32 +22,6 @@ interface Row {
   label: string;
   detail?: string;
   run: () => void;
-}
-
-interface FileItem {
-  path: string;
-  name: string;
-  folder: string;
-}
-
-function files(entries: ProjectEntry[], root: string): FileItem[] {
-  return entries.flatMap((entry) => {
-    if (entry.kind === "folder") return files(entry.children, root);
-    const relative = entry.path.slice(root.length + 1);
-    const folder = relative.split(/[\\/]/).slice(0, -1).join("/");
-    return [
-      { path: entry.path, name: entry.name.replace(/\.md$/i, ""), folder },
-    ];
-  });
-}
-
-/** Stable sort by score, dropping non-matches. */
-function ranked<T>(items: T[], score: (item: T) => number | null): T[] {
-  return items
-    .map((item) => ({ item, score: score(item) }))
-    .filter((s): s is { item: T; score: number } => s.score !== null)
-    .sort((a, b) => a.score - b.score)
-    .map((s) => s.item);
 }
 
 export function Palette({

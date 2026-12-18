@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { join } from "@tauri-apps/api/path";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { SearchQuery } from "./search";
@@ -201,4 +202,74 @@ export function replaceInProject(
     replacement,
     file,
   });
+}
+
+/** Saves an image in `assets/` for `file`; returns the path to write in it, relative to `file`. */
+export function saveAsset(
+  root: string | null,
+  file: string,
+  name: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  // shortcut: bytes travel as a JSON number array (~4x their size); switch to a raw IPC body if big images feel slow
+  return invoke<string>("save_asset", {
+    root,
+    file,
+    name,
+    bytes: Array.from(bytes),
+  });
+}
+
+/** The bytes of the image at `src`, relative to `file`. */
+export function readAsset(
+  root: string | null,
+  file: string,
+  src: string,
+): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("read_asset", { root, file, src });
+}
+
+/** The other files with a `[[link]]` to `path`, each link with its line. */
+export function backlinks(
+  root: string,
+  path: string,
+): Promise<SearchResults["files"]> {
+  return invoke<SearchResults["files"]>("backlinks", { root, path });
+}
+
+/** The unsaved text of the open document, kept in the app's data folder. */
+export interface Recovery {
+  /** Where the document belongs; null for an untitled one. */
+  path: string | null;
+  content: string;
+  /** Milliseconds since the epoch. */
+  saved: number;
+}
+
+export function readRecovery(): Promise<Recovery | null> {
+  return invoke<Recovery | null>("read_draft");
+}
+
+export async function writeRecovery(
+  path: string | null,
+  content: string,
+): Promise<void> {
+  const draft: Recovery = { path, content, saved: Date.now() };
+  await invoke("write_draft", { draft });
+}
+
+export async function deleteRecovery(): Promise<void> {
+  await invoke("delete_draft");
+}
+
+/** Watches a project folder or a file for changes made outside the app; null stops. */
+export async function watchPath(path: string | null): Promise<void> {
+  await invoke("watch_path", { path });
+}
+
+/** Calls `handler` with the paths changed on disk (batched by the backend). */
+export function onDiskChange(
+  handler: (paths: string[]) => void,
+): Promise<UnlistenFn> {
+  return listen<string[]>("disk-changed", (event) => handler(event.payload));
 }

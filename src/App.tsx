@@ -8,34 +8,54 @@ import {
   createDailyNote,
   createFile,
   createFolder,
+  deleteRecovery,
   duplicateFile,
   listProject,
   moveEntry,
+  onDiskChange,
   pickFolder,
   pickMarkdownFile,
   pickSavePath,
   readMarkdown,
+  readRecovery,
   readSections,
   removeSection,
   renameEntry,
   setOrder,
   trashEntry,
+  watchPath,
   writeMarkdown,
+  writeRecovery,
   type ProjectEntry,
+  type Recovery,
   type Section,
 } from "./documents";
+import { Backlinks } from "./Backlinks";
 import { quoteSelection } from "./comments";
 import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { setAppMenu } from "./context-menu";
 import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
+import { files } from "./fuzzy";
 import { foldAll } from "./folds";
-import { FileIcon, Logo, MarginIcon, OutlineIcon, SidebarIcon } from "./icons";
+import { setImageContext } from "./images";
+import { insertDiagram } from "./mermaid";
+import {
+  FileIcon,
+  LinkIcon,
+  Logo,
+  MarginIcon,
+  OutlineIcon,
+  SidebarIcon,
+} from "./icons";
+import { LinkSuggest } from "./LinkSuggest";
+import { selectNextOccurrence } from "./multicursor";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
 import { ProjectSearch } from "./ProjectSearch";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
+import { setSpellcheck, spellcheckOn } from "./spellcheck";
 import {
   forgetProject,
   recentProjects,
@@ -45,10 +65,16 @@ import { findMatches, setSearch, type SearchQuery } from "./search";
 import { StatusBar } from "./StatusBar";
 import { Welcome } from "./Welcome";
 import {
+  toggleWritingMode,
+  writingModes,
+  type WritingMode,
+} from "./writing-modes";
+import {
   editorExtensions,
   fromMarkdownFile,
   toMarkdownFile,
 } from "./markdown-editor";
+import { resolveLink, setLinkTargets, type LinkTargets } from "./wiki-links";
 
 /** Whether `path` is `entry` or inside it. */
 function within(path: string | null, entry: string): path is string {
@@ -70,6 +96,9 @@ function fileName(path: string | null): string {
 
 // The project open at quit, reopened on start; the full list is in recent-projects.ts.
 const LAST_PROJECT = "ogam.lastProject";
+const AUTOSAVE_PREF = "ogam.prefs.autosave";
+// Like Obsidian: a short pause after typing; a crash loses at most this much.
+const AUTOSAVE_DELAY = 2000;
 
 // Per project root, most recent first.
 const RECENT_FILES = "ogam.recentFiles:";
@@ -119,8 +148,10 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The right side shows one panel at a time.
-  const [panel, setPanel] = useState<"comments" | "outline" | null>("comments");
-  const togglePanel = (name: "comments" | "outline") =>
+  const [panel, setPanel] = useState<
+    "comments" | "outline" | "backlinks" | null
+  >("comments");
+  const togglePanel = (name: "comments" | "outline" | "backlinks") =>
     setPanel((open) => (open === name ? null : name));
   // The start screen shows until a file, a new document or a project is opened.
   const [pastStart, setPastStart] = useState(
@@ -139,6 +170,15 @@ function App() {
   const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
   const savedMarkdown = useRef("\n");
+  // The open file's text as last read or written, so our own writes are not "changed outside".
+  const diskText = useRef<string | null>(null);
+  // An autosave error is shown once, not on every pause in typing.
+  const saveFailed = useRef(false);
+  const hasRecovery = useRef(false);
+  // shortcut: kept in localStorage, moves to the settings file with 2.22
+  const [autosaveOn, setAutosaveOn] = useState(
+    () => localStorage.getItem(AUTOSAVE_PREF) !== "false",
+  );
   const editor = useEditor({
     extensions: editorExtensions,
     content: "",
@@ -164,11 +204,14 @@ function App() {
   });
 
   async function confirmDiscard(): Promise<boolean> {
-    if (!dirty) return true;
-    return ask("Há alterações não salvas. Descartar?", {
+    if (!dirty || (path !== null && (await autosave()))) return true;
+    const discard = await ask("Há alterações não salvas. Descartar?", {
       title: "Ogam",
       kind: "warning",
     });
+    // A discarded text must not come back as a recovery draft on the next start.
+    if (discard) dropRecovery();
+    return discard;
   }
 
   async function openFile() {
@@ -226,11 +269,18 @@ function App() {
 
   async function load(picked: string) {
     const content = await readMarkdown(picked);
+    // Before the content, so its images resolve from the new file.
+    setImageContext(
+      project !== null && within(picked, project.root) ? project.root : null,
+      picked,
+    );
     editor.commands.setContent(fromMarkdownFile(content), {
       contentType: "markdown",
       emitUpdate: false,
     });
     savedMarkdown.current = toMarkdownFile(editor);
+    diskText.current = content;
+    dropRecovery();
     setPath(picked);
     setDirty(false);
     setDraft(null);
@@ -242,6 +292,8 @@ function App() {
   function clearEditor() {
     editor.commands.clearContent(false);
     savedMarkdown.current = toMarkdownFile(editor);
+    diskText.current = null;
+    dropRecovery();
     setPath(null);
     setDirty(false);
     setDraft(null);
@@ -283,6 +335,7 @@ function App() {
     dailyNote: (folder) => void run(() => openDailyNote(folder)),
     reveal: (target) => void run(() => revealItemInDir(target)),
     closeProject: () => {
+      void autosave();
       setProject(null);
       setProjectSearch(null);
       setPastStart(false);
@@ -335,6 +388,9 @@ function App() {
   const commentRoot =
     project !== null && within(path, project.root) ? project.root : null;
 
+  // Save as, rename and move change where new images go.
+  useEffect(() => setImageContext(commentRoot, path), [commentRoot, path]);
+
   const showSidebar = project !== null && sidebarOpen;
   const showWelcome = project === null && path === null && !pastStart;
   // project / folders / file, without the .md
@@ -350,6 +406,26 @@ function App() {
       : []),
     fileName(path).replace(/\.md$/i, ""),
   ];
+
+  // [[links]] only resolve inside a project, against its files.
+  function linkTargets(): LinkTargets | null {
+    if (project === null || commentRoot === null) return null;
+    const paths = files(project.entries, project.root).map((f) => f.path);
+    return { files: paths, from: path };
+  }
+
+  // Cmd+click on a [[link]] opens its file, or offers to create it next to the open one.
+  async function followLink(name: string) {
+    const targets = linkTargets();
+    if (targets === null || path === null) return;
+    const target = resolveLink(targets, name);
+    if (target !== null) return openFromSidebar(target);
+    const create = await ask(`Criar ${name}.md?`, {
+      title: "Ogam",
+      okLabel: "Criar",
+    });
+    if (create) sidebarActions.newFile(path.replace(/[\\/][^\\/]*$/, ""), name);
+  }
 
   function openFind(replace: boolean) {
     setFind((open) => ({ replace, focus: (open?.focus ?? 0) + 1 }));
@@ -400,12 +476,114 @@ function App() {
         : path;
     if (target === null) return;
     const content = toMarkdownFile(editor);
-    await writeMarkdown(target, content);
-    savedMarkdown.current = content;
+    await writeFile(target, content);
     setPath(target);
     // Edits typed while the write was in flight keep the document dirty.
     setDirty(toMarkdownFile(editor) !== content);
     if (project !== null) await openProject(project.root);
+  }
+
+  // Shared by Cmd+S and autosave: same serialization, same atomic write.
+  async function writeFile(target: string, content: string) {
+    // Set first: the watcher reports this write while it is still in flight.
+    diskText.current = content;
+    await writeMarkdown(target, content);
+    savedMarkdown.current = content;
+    saveFailed.current = false;
+    dropRecovery();
+  }
+
+  /** Saves a titled document (when autosave is on), or else keeps its text as a recovery draft; true when nothing is left unsaved. */
+  async function autosave(): Promise<boolean> {
+    const content = toMarkdownFile(editor);
+    if (content === savedMarkdown.current) return true;
+    if (path !== null && autosaveOn) {
+      try {
+        await writeFile(path, content);
+        setDirty(toMarkdownFile(editor) !== content);
+        return true;
+      } catch (err) {
+        if (!saveFailed.current)
+          await message(String(err), { title: "Ogam", kind: "error" });
+        saveFailed.current = true;
+      }
+    }
+    hasRecovery.current = true;
+    await writeRecovery(path, content).catch((err: unknown) =>
+      console.error("recovery", err),
+    );
+    return false;
+  }
+
+  function dropRecovery() {
+    if (!hasRecovery.current) return;
+    hasRecovery.current = false;
+    deleteRecovery().catch((err: unknown) => console.error("recovery", err));
+  }
+
+  /** Refreshes the tree and the open file after changes made outside the app. */
+  async function diskChanged(paths: string[]) {
+    if (project !== null) await openProject(project.root);
+    if (path === null || !paths.includes(path)) return;
+    let content: string;
+    try {
+      content = await readMarkdown(path);
+    } catch {
+      // shortcut: any read error counts as removed or renamed, upgrade when errors carry a code
+      // Untitled, so autosave keeps a draft instead of recreating the old file.
+      savedMarkdown.current = "";
+      diskText.current = null;
+      setPath(null);
+      setDirty(true);
+      await message("O arquivo foi removido ou renomeado fora do Ogam.", {
+        title: "Ogam",
+        kind: "warning",
+      });
+      return;
+    }
+    if (content === diskText.current) return;
+    diskText.current = content;
+    const edited = toMarkdownFile(editor) !== savedMarkdown.current;
+    // Keeping the edits means the next save overwrites the outside change.
+    if (
+      edited &&
+      !(await ask(
+        "Este arquivo mudou fora do Ogam. Recarregar e perder suas alterações?",
+        {
+          title: "Ogam",
+          kind: "warning",
+          okLabel: "Recarregar",
+          cancelLabel: "Manter as minhas",
+        },
+      ))
+    )
+      return;
+    await load(path);
+  }
+
+  async function offerRecovery(found: Recovery | null) {
+    if (found === null) return;
+    hasRecovery.current = true;
+    const when = new Date(found.saved).toLocaleString("pt-BR");
+    const recover = await ask(
+      `Encontramos um texto não salvo de ${when}. Recuperar?`,
+      { title: "Ogam", okLabel: "Recuperar", cancelLabel: "Descartar" },
+    );
+    if (!recover) {
+      dropRecovery();
+      return;
+    }
+    editor.commands.setContent(fromMarkdownFile(found.content), {
+      contentType: "markdown",
+      emitUpdate: false,
+    });
+    // Matches no text: dirty until saved, to its original path if it had one.
+    savedMarkdown.current = "";
+    diskText.current = null;
+    setPath(found.path);
+    setDirty(true);
+    setDraft(null);
+    setPastStart(true);
   }
 
   async function run(action: () => Promise<void>) {
@@ -488,17 +666,114 @@ function App() {
       label: "Mostrar estrutura do documento",
       run: () => setPanel("outline"),
     },
+    { label: "Inserir diagrama", run: () => insertDiagram(editor) },
+    {
+      label: "Inserir tabela",
+      run: () => editor.commands.insertTable({ rows: 3, cols: 3 }),
+    },
+    ...(commentRoot !== null
+      ? [{ label: "Mostrar referências", run: () => setPanel("backlinks") }]
+      : []),
+    ...(
+      [
+        ["focus", "modo foco"],
+        ["typewriter", "modo máquina de escrever"],
+        ["typography", "tipografia automática"],
+      ] as [WritingMode, string][]
+    ).map(([mode, name]) => ({
+      label: `${writingModes(editor.state)[mode] ? "Desativar" : "Ativar"} ${name}`,
+      run: () => toggleWritingMode(editor.view, mode),
+    })),
+    {
+      label: spellcheckOn(editor.state)
+        ? "Desativar corretor ortográfico"
+        : "Ativar corretor ortográfico",
+      run: () =>
+        editor.view.dispatch(
+          setSpellcheck(editor.state, !spellcheckOn(editor.state)),
+        ),
+    },
+    {
+      label: autosaveOn
+        ? "Desativar salvamento automático"
+        : "Ativar salvamento automático",
+      run: () => {
+        localStorage.setItem(AUTOSAVE_PREF, String(!autosaveOn));
+        setAutosaveOn(!autosaveOn);
+      },
+    },
+    {
+      label: "Selecionar próxima ocorrência",
+      run: () => selectNextOccurrence(editor.view),
+    },
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
     },
   ];
 
+  // Captured on the window, before ProseMirror moves the cursor into the link.
+  const onMouseDown = useEffectEvent((event: MouseEvent) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const link =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-wikilink]")
+        : null;
+    if (link === null || !editor.view.dom.contains(link)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void run(() => followLink(link.dataset.wikilink ?? ""));
+  });
+
+  const syncLinks = useEffectEvent(() =>
+    editor.view.dispatch(setLinkTargets(editor.state, linkTargets())),
+  );
+  useEffect(() => syncLinks(), [project, path]);
+
   const onCloseRequested = useEffectEvent(
     async (event: { preventDefault: () => void }) => {
       if (!(await confirmDiscard())) event.preventDefault();
     },
   );
+
+  const onIdle = useEffectEvent(() => void autosave());
+  const onDiskChanged = useEffectEvent(
+    (paths: string[]) => void run(() => diskChanged(paths)),
+  );
+  const onRecovery = useEffectEvent(
+    (found: Recovery | null) => void run(() => offerRecovery(found)),
+  );
+
+  // Autosave 2 s after the last edit and when the window loses focus.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => onIdle(), AUTOSAVE_DELAY);
+    };
+    const onBlur = () => onIdle();
+    editor.on("update", schedule);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      clearTimeout(timer);
+      editor.off("update", schedule);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [editor]);
+
+  const watched = project?.root ?? path;
+  useEffect(() => {
+    // Replaces the previous watch; nothing is lost if it fails, changes just go unnoticed.
+    watchPath(watched).catch((err: unknown) => console.error("watch", err));
+  }, [watched]);
+
+  useEffect(() => {
+    readRecovery().then(onRecovery, (err: unknown) =>
+      console.error("recovery", err),
+    );
+    const unlisten = onDiskChange((paths) => onDiskChanged(paths));
+    return () => void unlisten.then((stop) => stop());
+  }, []);
 
   useEffect(() => {
     const last = localStorage.getItem(LAST_PROJECT);
@@ -544,9 +819,11 @@ function App() {
 
   useEffect(() => {
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown, true);
     const unlisten = getCurrentWindow().onCloseRequested(onCloseRequested);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown, true);
       void unlisten.then((stop) => stop());
     };
   }, []);
@@ -615,6 +892,21 @@ function App() {
               className={`ml-auto ${iconButton}`}
             >
               <OutlineIcon />
+            </button>
+          )}
+          {commentRoot !== null && (
+            <button
+              type="button"
+              aria-label={
+                panel === "backlinks"
+                  ? "Ocultar referências"
+                  : "Mostrar referências"
+              }
+              aria-pressed={panel === "backlinks"}
+              onClick={() => togglePanel("backlinks")}
+              className={iconButton}
+            >
+              <LinkIcon />
             </button>
           )}
           {commentRoot !== null && (
@@ -696,6 +988,17 @@ function App() {
               className="max-w-3xl min-w-0 flex-1 px-8 py-12"
             />
             {panel === "outline" && <Outline editor={editor} />}
+            {project !== null &&
+              path !== null &&
+              commentRoot !== null &&
+              panel === "backlinks" && (
+                <Backlinks
+                  root={commentRoot}
+                  path={path}
+                  entries={project.entries}
+                  open={(file) => void run(() => openFromSidebar(file))}
+                />
+              )}
             {commentRoot !== null && panel === "comments" && (
               <CommentsMargin
                 key={path}
@@ -708,6 +1011,13 @@ function App() {
               />
             )}
           </div>
+          {project !== null && commentRoot !== null && (
+            <LinkSuggest
+              editor={editor}
+              root={project.root}
+              entries={project.entries}
+            />
+          )}
           <FormattingMenu
             editor={editor}
             onComment={commentRoot === null ? undefined : startComment}

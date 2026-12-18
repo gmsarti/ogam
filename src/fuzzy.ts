@@ -1,3 +1,5 @@
+import type { ProjectEntry } from "./documents";
+
 function normalize(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
@@ -36,4 +38,30 @@ export function fuzzyScore(
   if (inName !== null) return inName;
   const inPath = breaks(q, normalize(path));
   return inPath === null ? null : 1000 + inPath;
+}
+
+export interface FileItem {
+  path: string;
+  name: string;
+  folder: string;
+}
+
+export function files(entries: ProjectEntry[], root: string): FileItem[] {
+  return entries.flatMap((entry) => {
+    if (entry.kind === "folder") return files(entry.children, root);
+    const relative = entry.path.slice(root.length + 1);
+    const folder = relative.split(/[\\/]/).slice(0, -1).join("/");
+    return [
+      { path: entry.path, name: entry.name.replace(/\.md$/i, ""), folder },
+    ];
+  });
+}
+
+/** Stable sort by score, dropping non-matches. */
+export function ranked<T>(items: T[], score: (item: T) => number | null): T[] {
+  return items
+    .map((item) => ({ item, score: score(item) }))
+    .filter((s): s is { item: T; score: number } => s.score !== null)
+    .sort((a, b) => a.score - b.score)
+    .map((s) => s.item);
 }

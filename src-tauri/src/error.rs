@@ -17,6 +17,9 @@ pub enum AppError {
     AlreadyExists,
     OutsideProject,
     CannotMove,
+    NotImage,
+    TooLarge,
+    DraftTooLarge,
     Io,
 }
 
@@ -48,6 +51,9 @@ impl fmt::Display for AppError {
             }
             Self::AlreadyExists => "Já existe um item com esse nome.",
             Self::CannotMove => "Não é possível mover este item para lá.",
+            Self::NotImage => "Use uma imagem PNG, JPG, GIF, WebP ou SVG.",
+            Self::TooLarge => "A imagem passa do limite de 20 MB.",
+            Self::DraftTooLarge => "O texto é grande demais para a cópia de recuperação.",
             Self::OutsideProject => "O item está fora da pasta do projeto.",
             Self::Io => "Não foi possível acessar o arquivo.",
         };

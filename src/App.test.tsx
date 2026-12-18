@@ -40,6 +40,14 @@ vi.mock("./documents", () => ({
   writeMarkdown: vi.fn(),
   searchProject: vi.fn(),
   replaceInProject: vi.fn(),
+  readAsset: vi.fn(),
+  saveAsset: vi.fn(),
+  backlinks: vi.fn(),
+  readRecovery: vi.fn(() => Promise.resolve(null)),
+  writeRecovery: vi.fn(() => Promise.resolve()),
+  deleteRecovery: vi.fn(() => Promise.resolve()),
+  watchPath: vi.fn(() => Promise.resolve()),
+  onDiskChange: vi.fn(() => Promise.resolve(() => {})),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
@@ -615,6 +623,19 @@ async function openProjectFile(markdown: string): Promise<Editor> {
   return (dom as HTMLElement & { editor: Editor }).editor;
 }
 
+test("the palette and Cmd+D select the next occurrences", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("Um gato e outro gato.\n");
+  act(() => {
+    editor.commands.setTextSelection(5);
+  });
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("Selecionar próxima{Enter}");
+  await user.keyboard("{Meta>}d{/Meta}");
+  await user.keyboard("rato");
+  expect(editor.getText()).toBe("Um rato e outro rato.");
+});
+
 const comment: documents.Comment = {
   id: "c1",
   file: "capitulos/um.md",
@@ -998,4 +1019,366 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
     ),
   );
   expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test("Cmd+click on a [[link]] opens its file or offers to create it", async () => {
+  docs.createFile.mockResolvedValue("/livro/capitulos/Novo.md");
+  vi.mocked(ask).mockResolvedValue(true);
+  await openProjectFile("Ver [[Ideias]] e [[Novo|outro]].\n");
+  const missing = document.querySelector('[data-wikilink="Novo"]');
+  expect(missing?.classList.contains("ogam-wikilink-missing")).toBe(true);
+
+  fireEvent.mouseDown(
+    document.querySelector('[data-wikilink="Ideias"]') as HTMLElement,
+    { metaKey: true },
+  );
+  await waitFor(() =>
+    expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
+  );
+
+  // From ideias.md now: the new file goes next to it, at the root.
+  docs.createFile.mockResolvedValue("/livro/Novo.md");
+  fireEvent.mouseDown(
+    document.querySelector('[data-wikilink="Novo"]') as HTMLElement,
+    { metaKey: true },
+  );
+  await waitFor(() =>
+    expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/Novo.md"),
+  );
+  expect(ask).toHaveBeenCalledWith("Criar Novo.md?", {
+    title: "Ogam",
+    okLabel: "Criar",
+  });
+  expect(docs.createFile).toHaveBeenCalledWith("/livro", "/livro", "Novo");
+});
+
+test("typing [[ suggests project files to link", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("");
+  act(() => {
+    editor.commands.insertContent("Ver [[id");
+  });
+  const list = screen.getByRole("listbox", { name: "Links para arquivos" });
+  expect(within(list).getAllByRole("option")[0].textContent).toBe("ideias");
+
+  fireEvent.keyDown(editor.view.dom, { key: "Enter" });
+  expect(editor.getText()).toBe("Ver [[ideias]]");
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  act(() => {
+    editor.commands.insertContent(" [[");
+  });
+  fireEvent.keyDown(editor.view.dom, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  act(() => {
+    editor.commands.insertContent(" e [[u");
+  });
+  await user.click(screen.getByRole("option", { name: /^um/ }));
+  expect(editor.getText()).toBe("Ver [[ideias]] [[ e [[um]]");
+});
+
+test("the references panel lists files linking here and opens them", async () => {
+  const user = userEvent.setup();
+  docs.backlinks.mockResolvedValue([
+    {
+      path: "/livro/ideias.md",
+      matches: [{ line: 2, before: "ver ", text: "[[um]]", after: " já" }],
+    },
+  ]);
+  await openProjectFile("# Um\n");
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("Mostrar referências{Enter}");
+  const panel = screen.getByRole("complementary", { name: "Referências" });
+  expect(docs.backlinks).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+  );
+  expect(await within(panel).findByText("ideias")).toBeTruthy();
+
+  // Saving reloads the project (a new tree, as from Rust), which recomputes the list.
+  docs.listProject.mockImplementation(() => Promise.resolve([...projectTree]));
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(docs.backlinks).toHaveBeenCalledTimes(2));
+
+  await user.click(
+    within(panel).getByRole("button", { name: "ver [[um]] já" }),
+  );
+  await waitFor(() =>
+    expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
+  );
+  await user.click(screen.getByRole("button", { name: "Ocultar referências" }));
+  expect(
+    screen.queryByRole("complementary", { name: "Referências" }),
+  ).toBeNull();
+});
+
+test("the palette toggles the spell checker and right-click stays native", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("# Um\n\nTexto\n");
+  const dom = editor.view.dom;
+  expect(dom.getAttribute("spellcheck")).toBe("true");
+
+  const event = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+  });
+  (dom.querySelector("p") as HTMLElement).dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(showMenu).not.toHaveBeenCalled();
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.click(
+    screen.getByRole("option", { name: "Desativar corretor ortográfico" }),
+  );
+  expect(dom.getAttribute("spellcheck")).toBe("false");
+  expect(localStorage.getItem("ogam.prefs.spellcheck")).toBe("false");
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.click(
+    screen.getByRole("option", { name: "Ativar corretor ortográfico" }),
+  );
+  expect(dom.getAttribute("spellcheck")).toBe("true");
+});
+
+async function openTestFile(content: string) {
+  // No delays, so typing also works under fake timers.
+  const user = userEvent.setup({ delay: null });
+  docs.pickMarkdownFile.mockResolvedValue("/notes/capitulo.md");
+  docs.readMarkdown.mockResolvedValue(content);
+  render(<App />);
+  await user.keyboard("{Meta>}o{/Meta}");
+  await screen.findByText("capitulo.md");
+  return user;
+}
+
+/** Types at the end of the document, as a user would. */
+async function typeAtEnd(
+  user: ReturnType<typeof userEvent.setup>,
+  text: string,
+) {
+  const dom = screen.getByRole("textbox", { name: "Editor" });
+  const editor = (dom as HTMLElement & { editor: Editor }).editor;
+  await user.click(dom);
+  act(() => {
+    editor.commands.focus("end");
+  });
+  await user.keyboard(text);
+}
+
+function captureDiskChanges(): { emit: (paths: string[]) => Promise<void> } {
+  let handler: (paths: string[]) => void = () => {};
+  docs.onDiskChange.mockImplementation((h) => {
+    handler = h;
+    return Promise.resolve(() => {});
+  });
+  return { emit: async (paths) => act(() => handler(paths)) };
+}
+
+test("autosaves a titled document two seconds after the last edit", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = await openTestFile("Texto\n");
+  await typeAtEnd(user, " novo");
+  expect(screen.getByText("Não salvo")).toBeTruthy();
+
+  await act(() => vi.advanceTimersByTimeAsync(1900));
+  expect(docs.writeMarkdown).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  expect(docs.writeMarkdown).toHaveBeenCalledTimes(1);
+  expect(docs.writeMarkdown).toHaveBeenCalledWith(
+    "/notes/capitulo.md",
+    "Texto novo\n",
+  );
+  expect(await screen.findByText("Salvo")).toBeTruthy();
+  expect(docs.writeRecovery).not.toHaveBeenCalled();
+});
+
+test("an untitled document is kept as a recovery draft, not written", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ delay: null });
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: /Novo documento/ }));
+  await typeAtEnd(user, "rascunho");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+
+  expect(docs.writeRecovery).toHaveBeenCalledWith(null, "rascunho\n");
+  expect(docs.writeMarkdown).not.toHaveBeenCalled();
+  expect(screen.getByText("Não salvo")).toBeTruthy();
+});
+
+test("a failing autosave is reported once, stays dirty and keeps a draft", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = await openTestFile("Texto\n");
+  docs.writeMarkdown.mockRejectedValue("Sem permissão para acessar o arquivo.");
+  await typeAtEnd(user, " a");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  await typeAtEnd(user, "b");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+
+  expect(docs.writeMarkdown).toHaveBeenCalledTimes(2);
+  expect(message).toHaveBeenCalledTimes(1);
+  expect(docs.writeRecovery).toHaveBeenLastCalledWith(
+    "/notes/capitulo.md",
+    "Texto ab\n",
+  );
+  expect(screen.getByText("Não salvo")).toBeTruthy();
+  docs.writeMarkdown.mockReset();
+});
+
+test("switching files autosaves the open one instead of asking", async () => {
+  const user = await openTestFile("Texto\n");
+  await typeAtEnd(user, " novo");
+  docs.pickMarkdownFile.mockResolvedValue("/notes/outro.md");
+  await user.keyboard("{Meta>}o{/Meta}");
+
+  expect(await screen.findByText("outro.md")).toBeTruthy();
+  expect(docs.writeMarkdown).toHaveBeenCalledWith(
+    "/notes/capitulo.md",
+    "Texto novo\n",
+  );
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("with autosave off, edits only become a draft and switching asks", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = await openTestFile("Texto\n");
+  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("salvamento autom");
+  await user.click(
+    screen.getByRole("option", { name: "Desativar salvamento automático" }),
+  );
+  expect(localStorage.getItem("ogam.prefs.autosave")).toBe("false");
+
+  await typeAtEnd(user, " novo");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(docs.writeMarkdown).not.toHaveBeenCalled();
+  expect(docs.writeRecovery).toHaveBeenLastCalledWith(
+    "/notes/capitulo.md",
+    "Texto novo\n",
+  );
+
+  vi.mocked(ask).mockResolvedValue(false);
+  docs.pickMarkdownFile.mockResolvedValue("/notes/outro.md");
+  await user.keyboard("{Meta>}o{/Meta}");
+  await waitFor(() =>
+    expect(ask).toHaveBeenCalledWith("Há alterações não salvas. Descartar?", {
+      title: "Ogam",
+      kind: "warning",
+    }),
+  );
+  expect(docs.writeMarkdown).not.toHaveBeenCalled();
+
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() =>
+    expect(docs.writeMarkdown).toHaveBeenCalledWith(
+      "/notes/capitulo.md",
+      "Texto novo\n",
+    ),
+  );
+});
+
+test("offers to recover a draft on start and saves it to its file", async () => {
+  const user = userEvent.setup();
+  docs.readRecovery.mockResolvedValueOnce({
+    path: "/notes/capitulo.md",
+    content: "# Recuperado\n",
+    saved: new Date(2026, 11, 18, 9, 30).getTime(),
+  });
+  vi.mocked(ask).mockResolvedValue(true);
+  render(<App />);
+
+  expect(
+    await screen.findByRole("heading", { name: "Recuperado" }),
+  ).toBeTruthy();
+  expect(vi.mocked(ask).mock.calls[0][0]).toMatch(
+    /^Encontramos um texto não salvo de 18\/12\/2026.*Recuperar\?$/,
+  );
+  expect(screen.getByText("Não salvo")).toBeTruthy();
+
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() =>
+    expect(docs.writeMarkdown).toHaveBeenCalledWith(
+      "/notes/capitulo.md",
+      "# Recuperado\n",
+    ),
+  );
+  expect(docs.deleteRecovery).toHaveBeenCalled();
+});
+
+test("discarding the recovery draft deletes it", async () => {
+  docs.readRecovery.mockResolvedValueOnce({
+    path: null,
+    content: "# Perdido\n",
+    saved: 0,
+  });
+  vi.mocked(ask).mockResolvedValue(false);
+  render(<App />);
+
+  await waitFor(() => expect(docs.deleteRecovery).toHaveBeenCalled());
+  expect(screen.queryByRole("heading", { name: "Perdido" })).toBeNull();
+});
+
+test("a clean file changed outside is reloaded silently", async () => {
+  const disk = captureDiskChanges();
+  await openTestFile("# Antes\n");
+  docs.readMarkdown.mockResolvedValue("# Depois\n");
+  await disk.emit(["/notes/capitulo.md"]);
+
+  expect(await screen.findByRole("heading", { name: "Depois" })).toBeTruthy();
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("a dirty file changed outside asks before reloading", async () => {
+  const disk = captureDiskChanges();
+  const user = await openTestFile("Antes\n");
+  await typeAtEnd(user, " meu");
+  docs.readMarkdown.mockResolvedValue("# Depois\n");
+  vi.mocked(ask).mockResolvedValue(false);
+  await disk.emit(["/notes/capitulo.md"]);
+
+  await waitFor(() =>
+    expect(ask).toHaveBeenCalledWith(
+      "Este arquivo mudou fora do Ogam. Recarregar e perder suas alterações?",
+      expect.objectContaining({ okLabel: "Recarregar" }),
+    ),
+  );
+  expect(screen.getByText("Antes meu")).toBeTruthy();
+  // The same outside text is not asked about again.
+  await disk.emit(["/notes/capitulo.md"]);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test("our own save does not count as a change outside", async () => {
+  const disk = captureDiskChanges();
+  const user = await openTestFile("Antes\n");
+  await typeAtEnd(user, " salvo");
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(docs.writeMarkdown).toHaveBeenCalled());
+  await typeAtEnd(user, " e mais");
+  docs.readMarkdown.mockResolvedValue("Antes salvo\n");
+  await disk.emit(["/notes/capitulo.md"]);
+
+  await waitFor(() => expect(docs.readMarkdown).toHaveBeenCalledTimes(2));
+  expect(ask).not.toHaveBeenCalled();
+  expect(screen.getByText("Antes salvo e mais")).toBeTruthy();
+});
+
+test("a file removed outside keeps its text as an unsaved document", async () => {
+  const disk = captureDiskChanges();
+  await openTestFile("# Antes\n");
+  docs.readMarkdown.mockRejectedValue("Arquivo não encontrado.");
+  await disk.emit(["/notes/capitulo.md"]);
+
+  await waitFor(() =>
+    expect(message).toHaveBeenCalledWith(
+      "O arquivo foi removido ou renomeado fora do Ogam.",
+      expect.anything(),
+    ),
+  );
+  expect(screen.getByRole("heading", { name: "Antes" })).toBeTruthy();
+  expect(
+    within(screen.getByRole("banner")).getByText("Sem título"),
+  ).toBeTruthy();
+  expect(screen.getByText("Não salvo")).toBeTruthy();
 });

@@ -1,13 +1,18 @@
+mod assets;
 mod comments;
 mod documents;
 mod error;
 mod files;
+mod links;
 mod projects;
+mod recovery;
 mod search;
 mod sections;
+mod watcher;
 
 use error::AppError;
 use std::path::PathBuf;
+use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
 async fn read_markdown(path: PathBuf) -> Result<String, AppError> {
@@ -134,11 +139,71 @@ async fn replace_in_project(
     search::replace(&root, &query, &replacement, file.as_deref())
 }
 
+/// Saves an image in the project's `assets/` (or next to `file`); returns its path relative to `file`.
+#[tauri::command]
+async fn save_asset(
+    root: Option<PathBuf>,
+    file: PathBuf,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<String, AppError> {
+    assets::save(root.as_deref(), &file, &name, &bytes)
+}
+
+/// Raw image bytes for `src` (relative to `file`), shown in the editor as a blob URL.
+#[tauri::command]
+async fn read_asset(
+    root: Option<PathBuf>,
+    file: PathBuf,
+    src: String,
+) -> Result<tauri::ipc::Response, AppError> {
+    assets::read(root.as_deref(), &file, &src).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+async fn backlinks(root: PathBuf, path: PathBuf) -> Result<Vec<search::FileMatches>, AppError> {
+    links::backlinks(&root, &path)
+}
+
+fn recovery_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let dir = app.path().app_data_dir().map_err(|err| {
+        eprintln!("app data dir: {err}");
+        AppError::Io
+    })?;
+    Ok(dir.join("recovery"))
+}
+
+#[tauri::command]
+async fn write_draft(app: AppHandle, draft: recovery::Draft) -> Result<(), AppError> {
+    recovery::write(&recovery_dir(&app)?, &draft)
+}
+
+#[tauri::command]
+async fn read_draft(app: AppHandle) -> Result<Option<recovery::Draft>, AppError> {
+    Ok(recovery::read(&recovery_dir(&app)?))
+}
+
+#[tauri::command]
+async fn delete_draft(app: AppHandle) -> Result<(), AppError> {
+    recovery::delete(&recovery_dir(&app)?)
+}
+
+/// Watches the open project folder or file; no path stops watching.
+#[tauri::command]
+async fn watch_path(
+    app: AppHandle,
+    watching: State<'_, watcher::Watching>,
+    path: Option<PathBuf>,
+) -> Result<(), AppError> {
+    watcher::watch(app, &watching, path.as_deref())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(watcher::Watching::default())
         .invoke_handler(tauri::generate_handler![
             read_markdown,
             write_markdown,
@@ -160,6 +225,13 @@ pub fn run() {
             delete_comment,
             search_project,
             replace_in_project,
+            save_asset,
+            read_asset,
+            backlinks,
+            write_draft,
+            read_draft,
+            delete_draft,
+            watch_path,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {
