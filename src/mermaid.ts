@@ -52,6 +52,27 @@ function initialize(mermaid: typeof import("mermaid").default) {
   });
 }
 
+/**
+ * Mermaid's error in Portuguese: a title with the line, and the code excerpt with its "^".
+ * Mermaid writes "Error at line 3, column 9: …\n3 |   B --> \n  |         ^\nExpected: …".
+ */
+export function diagramError(message: string): {
+  title: string;
+  excerpt: string;
+} {
+  const line = /\bline (\d+)/i.exec(message)?.[1];
+  const title = line
+    ? `Erro de sintaxe na linha ${line}.`
+    : message.startsWith("No diagram type detected")
+      ? "Tipo de diagrama não reconhecido. A primeira linha diz o tipo (ex.: graph TD)."
+      : "Não foi possível desenhar o diagrama.";
+  const excerpt = message
+    .split("\n")
+    .filter((l) => /^\s*\d*\s\|/.test(l))
+    .join("\n");
+  return { title, excerpt };
+}
+
 async function render(container: HTMLElement, code: string): Promise<void> {
   try {
     const mermaid = await loadMermaid();
@@ -61,11 +82,18 @@ async function render(container: HTMLElement, code: string): Promise<void> {
     container.classList.remove("is-error");
     container.innerHTML = svg;
   } catch (error) {
-    // Only the message: no stack traces in the UI.
+    // No stack traces in the UI; the excerpt in monospace so "^" points at the column.
+    const { title, excerpt } = diagramError(
+      error instanceof Error ? error.message : "",
+    );
     const message = document.createElement("div");
     message.className = "ogam-mermaid-error";
-    message.textContent =
-      error instanceof Error ? error.message : "Não foi possível desenhar.";
+    message.textContent = title;
+    if (excerpt) {
+      const pre = document.createElement("pre");
+      pre.textContent = excerpt;
+      message.append(pre);
+    }
     container.classList.add("is-error");
     container.replaceChildren(message);
   }

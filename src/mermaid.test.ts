@@ -2,7 +2,7 @@ import { Editor } from "@tiptap/react";
 import { waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { editorExtensions, toMarkdownFile } from "./markdown-editor";
-import { DIAGRAM_EXAMPLE, insertDiagram } from "./mermaid";
+import { DIAGRAM_EXAMPLE, diagramError, insertDiagram } from "./mermaid";
 
 const mermaid = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -58,16 +58,43 @@ test("clicking the diagram puts the cursor in the code to edit it", async () => 
   expect(toMarkdownFile(editor)).toBe(DOC);
 });
 
-test("a render error shows the message and keeps the code", async () => {
-  mermaid.render.mockRejectedValueOnce(new Error("Parse error on line 2"));
+// The message mermaid 13 throws for "B --> " at the end of the code.
+const SYNTAX_ERROR =
+  "Error at line 3, column 9: Expected a node id, got the end of the text.\n" +
+  "3 |   B --> \n" +
+  "  |         ^\n" +
+  "Expected: a node id";
+
+test("a render error shows it in portuguese and keeps the code", async () => {
+  mermaid.render.mockRejectedValueOnce(new Error(SYNTAX_ERROR));
   const editor = editorWith(DOC);
   const dom = editor.view.dom;
   await waitFor(() =>
-    expect(dom.querySelector(".ogam-mermaid-error")?.textContent).toBe(
-      "Parse error on line 2",
+    expect(dom.querySelector(".ogam-mermaid-error pre")?.textContent).toBe(
+      "3 |   B --> \n  |         ^",
     ),
   );
+  expect(
+    dom.querySelector(".ogam-mermaid-error")?.firstChild?.textContent,
+  ).toBe("Erro de sintaxe na linha 3.");
   expect(dom.querySelector(".ogam-mermaid")?.classList).toContain("is-error");
+});
+
+test("diagramError drops mermaid's english and keeps the excerpt", () => {
+  expect(diagramError(SYNTAX_ERROR)).toEqual({
+    title: "Erro de sintaxe na linha 3.",
+    excerpt: "3 |   B --> \n  |         ^",
+  });
+  expect(
+    diagramError("No diagram type detected matching given configuration"),
+  ).toEqual({
+    title:
+      "Tipo de diagrama não reconhecido. A primeira linha diz o tipo (ex.: graph TD).",
+    excerpt: "",
+  });
+  expect(diagramError("boom").title).toBe(
+    "Não foi possível desenhar o diagrama.",
+  );
 });
 
 test("insertDiagram adds a mermaid block with an example", () => {
