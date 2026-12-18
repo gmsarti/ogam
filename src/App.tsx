@@ -489,6 +489,10 @@ function App() {
       run: () => setPanel("outline"),
     },
     {
+      label: "Inserir tabela",
+      run: () => editor.commands.insertTable({ rows: 3, cols: 3 }),
+    },
+    {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
     },

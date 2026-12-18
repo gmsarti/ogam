@@ -6,6 +6,7 @@ import { CommentHighlights } from "./comments";
 import { docForSave, LinkReveal } from "./link-reveal";
 import { HeadingFolds } from "./folds";
 import { SearchHighlights } from "./search";
+import { tableExtensions } from "./tables";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
 const MarkdownLinkInput = Extension.create({
@@ -42,6 +43,7 @@ export const editorExtensions = [
   CommentHighlights,
   SearchHighlights,
   HeadingFolds,
+  ...tableExtensions,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 
