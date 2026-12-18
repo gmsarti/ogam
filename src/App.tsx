@@ -66,6 +66,13 @@ import { findMatches, setSearch, type SearchQuery } from "./search";
 import { closeHistory } from "@tiptap/pm/history";
 import { StatusBar } from "./StatusBar";
 import { Versions } from "./Versions";
+import { GoalPrompt } from "./GoalPrompt";
+import {
+  dailyGoal,
+  documentGoal,
+  setDailyGoal,
+  setDocumentGoal,
+} from "./goals";
 import { Welcome } from "./Welcome";
 import {
   toggleWritingMode,
@@ -182,6 +189,10 @@ function App() {
   // shortcut: kept in localStorage, moves to the settings file with 2.22
   const [autosaveOn, setAutosaveOn] = useState(
     () => localStorage.getItem(AUTOSAVE_PREF) !== "false",
+  );
+  const [daily, setDaily] = useState(dailyGoal);
+  const [goalPrompt, setGoalPrompt] = useState<"document" | "daily" | null>(
+    null,
   );
   const editor = useEditor({
     extensions: editorExtensions,
@@ -736,6 +747,11 @@ function App() {
       ? [{ label: "Versões anteriores…", run: () => setVersionsOpen(true) }]
       : []),
     {
+      label: "Definir meta deste documento…",
+      run: () => setGoalPrompt("document"),
+    },
+    { label: "Definir meta diária…", run: () => setGoalPrompt("daily") },
+    {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
     },
@@ -1054,7 +1070,12 @@ function App() {
         </main>
       </div>
       {!showWelcome && (
-        <StatusBar editor={editor} crumbs={crumbs} dirty={dirty} />
+        <StatusBar
+          editor={editor}
+          crumbs={crumbs}
+          dirty={dirty}
+          dailyGoal={daily}
+        />
       )}
       {versionsOpen && commentRoot !== null && path !== null && (
         <Versions
@@ -1078,6 +1099,28 @@ function App() {
           close={() => {
             setPaletteOpen(false);
             // Synchronous: commands.focus() waits a frame and could steal focus from a reopened palette.
+            editor.view.focus();
+          }}
+        />
+      )}
+      {goalPrompt !== null && (
+        <GoalPrompt
+          label={
+            goalPrompt === "daily" ? "Meta diária" : "Meta deste documento"
+          }
+          initial={
+            goalPrompt === "daily"
+              ? daily
+              : (documentGoal(editor.state.doc) ?? 0)
+          }
+          done={(goal) => {
+            setGoalPrompt(null);
+            if (goal !== null && goalPrompt === "daily") {
+              setDailyGoal(goal);
+              setDaily(goal);
+            }
+            if (goal !== null && goalPrompt === "document")
+              editor.view.dispatch(setDocumentGoal(editor.state, goal));
             editor.view.focus();
           }}
         />
