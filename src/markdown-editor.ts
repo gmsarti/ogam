@@ -1,4 +1,5 @@
 import { Placeholder } from "@tiptap/extensions";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Markdown } from "@tiptap/markdown";
 import { Extension, InputRule, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -6,6 +7,7 @@ import { CommentHighlights } from "./comments";
 import { docForSave, LinkReveal } from "./link-reveal";
 import { HeadingFolds } from "./folds";
 import { Images } from "./images";
+import { serializeMinimal } from "./markdown-escape";
 import { MermaidDiagrams } from "./mermaid";
 import { SearchHighlights } from "./search";
 import { tableExtensions } from "./tables";
@@ -59,6 +61,9 @@ export const editorExtensions = [
   WritingModesExtension,
   Spellcheck,
   MultiCursor,
+  // GFM task lists (- [ ] / - [x]); without them the boxes were dropped on save.
+  TaskList,
+  TaskItem.configure({ nested: true }),
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 
@@ -85,7 +90,7 @@ export function fromMarkdownFile(markdown: string): string {
  */
 export function toMarkdownFile(editor: Editor): string {
   const doc = docForSave(editor.state).toJSON();
-  const markdown = editor.markdown?.serialize(doc) ?? editor.getMarkdown();
+  const markdown = serializeMinimal(editor, doc);
   const match = FRONTMATTER_BLOCK.exec(markdown);
   const restored =
     match === null
