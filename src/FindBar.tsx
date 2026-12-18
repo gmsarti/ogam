@@ -7,6 +7,7 @@ import {
   searchState,
   setSearch,
   stepSearch,
+  type SearchQuery,
 } from "./search";
 
 const toggle =
@@ -16,24 +17,31 @@ const field =
 const action =
   "rounded px-2 py-1 text-xs text-muted hover:bg-line hover:text-ink disabled:opacity-40";
 
-/** Find (and replace) in the open document; `focus` changes to refocus it. */
+/**
+ * Find (and replace) in the open document; `focus` changes to refocus it.
+ * `query` (from the project search) replaces the text and options.
+ */
 export function FindBar({
   editor,
   withReplace,
   focus,
+  query,
   onClose,
 }: {
   editor: Editor;
   withReplace: boolean;
   focus: number;
+  query?: SearchQuery;
   onClose: () => void;
 }) {
   const { from, to } = editor.state.selection;
   const [text, setText] = useState(
-    () => editor.state.doc.textBetween(from, to).split("\n")[0],
+    () => query?.text ?? editor.state.doc.textBetween(from, to).split("\n")[0],
   );
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [wholeWord, setWholeWord] = useState(false);
+  const [caseSensitive, setCaseSensitive] = useState(
+    query?.caseSensitive ?? false,
+  );
+  const [wholeWord, setWholeWord] = useState(query?.wholeWord ?? false);
   const [showReplace, setShowReplace] = useState(withReplace);
   const [replacement, setReplacement] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -71,6 +79,11 @@ export function FindBar({
   if (seen !== focus) {
     setSeen(focus);
     if (withReplace) setShowReplace(true);
+    if (query !== undefined) {
+      setText(query.text);
+      setCaseSensitive(query.caseSensitive);
+      setWholeWord(query.wholeWord);
+    }
   }
 
   useEffect(() => {

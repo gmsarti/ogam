@@ -33,6 +33,7 @@ import { foldAll } from "./folds";
 import { FileIcon, Logo, MarginIcon, OutlineIcon, SidebarIcon } from "./icons";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
+import { ProjectSearch } from "./ProjectSearch";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
 import {
@@ -40,6 +41,7 @@ import {
   recentProjects,
   rememberProject,
 } from "./recent-projects";
+import { findMatches, setSearch, type SearchQuery } from "./search";
 import { StatusBar } from "./StatusBar";
 import { Welcome } from "./Welcome";
 import {
@@ -129,7 +131,10 @@ function App() {
   const [find, setFind] = useState<{
     replace: boolean;
     focus: number;
+    query?: SearchQuery;
   } | null>(null);
+  // Replaces the file tree while open; changes on every Cmd+Shift+F, like `find.focus`.
+  const [projectSearch, setProjectSearch] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
@@ -247,6 +252,7 @@ function App() {
     if (!(await confirmDiscard())) return;
     clearEditor();
     setProject(null);
+    setProjectSearch(null);
     setPastStart(false);
     localStorage.removeItem(LAST_PROJECT);
   }
@@ -278,6 +284,7 @@ function App() {
     reveal: (target) => void run(() => revealItemInDir(target)),
     closeProject: () => {
       setProject(null);
+      setProjectSearch(null);
       setPastStart(false);
       localStorage.removeItem(LAST_PROJECT);
     },
@@ -348,6 +355,32 @@ function App() {
     setFind((open) => ({ replace, focus: (open?.focus ?? 0) + 1 }));
   }
 
+  function openProjectSearch() {
+    if (project === null) return;
+    setSidebarOpen(true);
+    setProjectSearch((open) => (open ?? 0) + 1);
+  }
+
+  // Opens a project search result and selects it with the in-file search.
+  async function openMatch(file: string, query: SearchQuery, index: number) {
+    if (file !== path) {
+      if (!(await confirmDiscard())) return;
+      await load(file);
+    }
+    const matches = findMatches(editor.state.doc, query);
+    // shortcut: the n-th match of the raw file is taken as the n-th in the editor; they differ when the query also hits Markdown syntax (a link URL, say), upgrade by mapping source lines to editor positions
+    const match = matches[Math.min(index, matches.length - 1)];
+    if (match !== undefined)
+      editor.chain().setTextSelection(match).scrollIntoView().run();
+    // Marks the selected match as current even when the bar's query is unchanged.
+    editor.view.dispatch(setSearch(editor.state, query));
+    setFind((open) => ({
+      replace: open?.replace ?? false,
+      focus: (open?.focus ?? 0) + 1,
+      query,
+    }));
+  }
+
   function closeFind() {
     setFind(null);
     editor.view.focus();
@@ -394,6 +427,10 @@ function App() {
       event.preventDefault();
       openFind(event.altKey);
     }
+    if (event.code === "KeyF" && event.shiftKey) {
+      event.preventDefault();
+      openProjectSearch();
+    }
     const key = event.key.toLowerCase();
     if (key === "n") {
       event.preventDefault();
@@ -432,6 +469,9 @@ function App() {
       : []),
     { label: "Buscar no arquivo", run: () => openFind(false) },
     { label: "Substituir no arquivo", run: () => openFind(true) },
+    ...(project !== null
+      ? [{ label: "Buscar no projeto", run: openProjectSearch }]
+      : []),
     { label: "Novo documento", run: () => void run(newFile) },
     { label: "Ir para a página inicial", run: () => void run(goHome) },
     { label: "Abrir pasta…", run: () => void run(openFolder) },
@@ -595,7 +635,24 @@ function App() {
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        {showSidebar && (
+        {showSidebar && projectSearch !== null && (
+          <ProjectSearch
+            key={project.root}
+            root={project.root}
+            focus={projectSearch}
+            openFile={path}
+            dirty={dirty}
+            open={(file, query, index) =>
+              void run(() => openMatch(file, query, index))
+            }
+            reload={async () => {
+              if (path !== null) await load(path);
+            }}
+            run={run}
+            close={() => setProjectSearch(null)}
+          />
+        )}
+        {showSidebar && projectSearch === null && (
           <Sidebar
             root={project.root}
             name={fileName(project.root)}
@@ -628,6 +685,7 @@ function App() {
                 editor={editor}
                 withReplace={find.replace}
                 focus={find.focus}
+                query={find.query}
                 onClose={closeFind}
               />
             </div>

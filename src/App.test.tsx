@@ -38,6 +38,8 @@ vi.mock("./documents", () => ({
   pickSavePath: vi.fn(),
   readMarkdown: vi.fn(),
   writeMarkdown: vi.fn(),
+  searchProject: vi.fn(),
+  replaceInProject: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
@@ -865,4 +867,135 @@ test("the outline lists the headings and moves the cursor to one", async () => {
   expect(
     screen.queryByRole("complementary", { name: "Estrutura do documento" }),
   ).toBeNull();
+});
+
+const gatoResults: documents.SearchResults = {
+  files: [
+    {
+      path: "/livro/capitulos/um.md",
+      matches: [
+        { line: 1, before: "Um ", text: "gato", after: " e outro gato." },
+        { line: 1, before: "Um gato e outro ", text: "gato", after: "." },
+      ],
+    },
+  ],
+  truncated: false,
+};
+
+test("Cmd+Shift+F searches the project and opens a match in the file", async () => {
+  const user = userEvent.setup();
+  docs.searchProject.mockResolvedValue(gatoResults);
+  docs.readMarkdown.mockResolvedValue("Um gato e outro gato.\n");
+  await openTestProject();
+
+  await user.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
+  const panel = screen.getByRole("search", { name: "Buscar no projeto" });
+  expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
+  await user.type(
+    within(panel).getByRole("textbox", { name: "Buscar" }),
+    "gato",
+  );
+  await user.click(
+    within(panel).getByRole("button", { name: "Palavra inteira" }),
+  );
+  expect(
+    await within(panel).findByText("2 resultados em 1 arquivo"),
+  ).toBeTruthy();
+  expect(docs.searchProject).toHaveBeenLastCalledWith("/livro", {
+    text: "gato",
+    caseSensitive: false,
+    wholeWord: true,
+  });
+  expect(within(panel).getByText("capitulos")).toBeTruthy();
+
+  // The second match of the line is selected with the in-file search.
+  await user.click(within(panel).getAllByRole("button", { name: /^1Um/ })[1]);
+  const bar = await screen.findByRole("search", { name: "Buscar no arquivo" });
+  expect(docs.readMarkdown).toHaveBeenCalledWith("/livro/capitulos/um.md");
+  expect(await within(bar).findByText("2 de 2")).toBeTruthy();
+  expect(
+    within(bar)
+      .getByRole("button", { name: "Palavra inteira" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+
+  await user.click(within(panel).getByRole("textbox", { name: "Buscar" }));
+  await user.keyboard("{Escape}");
+  expect(
+    screen.queryByRole("search", { name: "Buscar no projeto" }),
+  ).toBeNull();
+  expect(screen.getByRole("navigation", { name: "Projeto" })).toBeTruthy();
+});
+
+test("replacing in the project blocks unsaved edits, asks first and reloads the open file", async () => {
+  const user = userEvent.setup();
+  docs.searchProject.mockResolvedValue(gatoResults);
+  docs.readMarkdown.mockResolvedValue("Um gato e outro gato.\n");
+  docs.replaceInProject.mockResolvedValue(2);
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Um gato e outro gato.");
+  await user.click(screen.getByRole("textbox", { name: "Editor" }));
+  await user.keyboard("x");
+
+  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("buscar no projeto{Enter}");
+  const panel = screen.getByRole("search", { name: "Buscar no projeto" });
+  await user.type(
+    within(panel).getByRole("textbox", { name: "Buscar" }),
+    "gato",
+  );
+  await user.click(
+    within(panel).getByRole("button", { name: "Mostrar substituir" }),
+  );
+  await user.type(
+    within(panel).getByRole("textbox", { name: "Substituir por" }),
+    "cão",
+  );
+  await within(panel).findByText("2 resultados em 1 arquivo");
+  const replaceAll = within(panel).getByRole("button", {
+    name: "Substituir todos",
+  });
+
+  await user.click(replaceAll);
+  await waitFor(() =>
+    expect(message).toHaveBeenCalledWith(
+      "O arquivo aberto tem alterações não salvas. Salve-o antes de substituir.",
+      expect.anything(),
+    ),
+  );
+  expect(ask).not.toHaveBeenCalled();
+
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(docs.writeMarkdown).toHaveBeenCalled());
+  vi.mocked(ask).mockResolvedValue(true);
+  docs.readMarkdown.mockResolvedValue("Um cão e outro cão.\n");
+  await user.click(replaceAll);
+
+  expect(await screen.findByText("Um cão e outro cão.")).toBeTruthy();
+  expect(ask).toHaveBeenCalledWith(
+    'Substituir 2 ocorrências em 1 arquivo por "cão"? Isso não pode ser desfeito com ⌘Z.',
+    expect.anything(),
+  );
+  expect(docs.replaceInProject).toHaveBeenCalledWith(
+    "/livro",
+    { text: "gato", caseSensitive: false, wholeWord: false },
+    "cão",
+    null,
+  );
+  expect(within(panel).getByText("2 ocorrências substituídas.")).toBeTruthy();
+
+  // One file: no confirmation.
+  await user.click(
+    within(panel).getByRole("button", { name: "Substituir no arquivo um" }),
+  );
+  await waitFor(() =>
+    expect(docs.replaceInProject).toHaveBeenLastCalledWith(
+      "/livro",
+      expect.anything(),
+      "cão",
+      "/livro/capitulos/um.md",
+    ),
+  );
+  expect(ask).toHaveBeenCalledTimes(1);
 });

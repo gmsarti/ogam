@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { join } from "@tauri-apps/api/path";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import type { SearchQuery } from "./search";
 
 const markdownFilter = [{ name: "Markdown", extensions: ["md"] }];
 
@@ -164,4 +165,40 @@ export async function setCommentResolved(
 
 export async function deleteComment(root: string, id: string): Promise<void> {
   await invoke("delete_comment", { root, id });
+}
+
+/** One occurrence: its 1-based line, split around the match. */
+export interface SearchMatch {
+  line: number;
+  before: string;
+  text: string;
+  after: string;
+}
+
+export interface SearchResults {
+  files: { path: string; matches: SearchMatch[] }[];
+  /** More matches exist than the ones returned. */
+  truncated: boolean;
+}
+
+export function searchProject(
+  root: string,
+  query: SearchQuery,
+): Promise<SearchResults> {
+  return invoke<SearchResults>("search_project", { root, query });
+}
+
+/** Replaces in `file`, or in every file of the project when null; returns the count. */
+export function replaceInProject(
+  root: string,
+  query: SearchQuery,
+  replacement: string,
+  file: string | null,
+): Promise<number> {
+  return invoke<number>("replace_in_project", {
+    root,
+    query,
+    replacement,
+    file,
+  });
 }
