@@ -29,7 +29,9 @@ import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { setAppMenu } from "./context-menu";
 import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
-import { FileIcon, Logo, MarginIcon, SidebarIcon } from "./icons";
+import { foldAll } from "./folds";
+import { FileIcon, Logo, MarginIcon, OutlineIcon, SidebarIcon } from "./icons";
+import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
@@ -114,7 +116,10 @@ function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(true);
+  // The right side shows one panel at a time.
+  const [panel, setPanel] = useState<"comments" | "outline" | null>("comments");
+  const togglePanel = (name: "comments" | "outline") =>
+    setPanel((open) => (open === name ? null : name));
   // The start screen shows until a file, a new document or a project is opened.
   const [pastStart, setPastStart] = useState(
     () => localStorage.getItem(LAST_PROJECT) !== null,
@@ -352,7 +357,7 @@ function App() {
     const quote = quoteSelection(editor.state);
     if (commentRoot === null || quote.quote.trim() === "") return;
     setDraft({ ...quote, at: editor.state.selection.from });
-    setCommentsOpen(true);
+    setPanel("comments");
   }
 
   async function saveFile(saveAs: boolean) {
@@ -431,6 +436,18 @@ function App() {
     { label: "Ir para a página inicial", run: () => void run(goHome) },
     { label: "Abrir pasta…", run: () => void run(openFolder) },
     { label: "Salvar", run: () => void run(() => saveFile(false)) },
+    {
+      label: "Recolher todos os títulos",
+      run: () => editor.view.dispatch(foldAll(editor.state, true)),
+    },
+    {
+      label: "Expandir todos os títulos",
+      run: () => editor.view.dispatch(foldAll(editor.state, false)),
+    },
+    {
+      label: "Mostrar estrutura do documento",
+      run: () => setPanel("outline"),
+    },
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
@@ -547,15 +564,30 @@ function App() {
               )}
             </span>
           )}
+          {!showWelcome && (
+            <button
+              type="button"
+              aria-label={
+                panel === "outline" ? "Ocultar estrutura" : "Mostrar estrutura"
+              }
+              aria-pressed={panel === "outline"}
+              onClick={() => togglePanel("outline")}
+              className={`ml-auto ${iconButton}`}
+            >
+              <OutlineIcon />
+            </button>
+          )}
           {commentRoot !== null && (
             <button
               type="button"
               aria-label={
-                commentsOpen ? "Ocultar comentários" : "Mostrar comentários"
+                panel === "comments"
+                  ? "Ocultar comentários"
+                  : "Mostrar comentários"
               }
-              aria-pressed={commentsOpen}
-              onClick={() => setCommentsOpen((open) => !open)}
-              className={`ml-auto ${iconButton}`}
+              aria-pressed={panel === "comments"}
+              onClick={() => togglePanel("comments")}
+              className={iconButton}
             >
               <MarginIcon />
             </button>
@@ -605,7 +637,8 @@ function App() {
               editor={editor}
               className="max-w-3xl min-w-0 flex-1 px-8 py-12"
             />
-            {commentRoot !== null && commentsOpen && (
+            {panel === "outline" && <Outline editor={editor} />}
+            {commentRoot !== null && panel === "comments" && (
               <CommentsMargin
                 key={path}
                 editor={editor}

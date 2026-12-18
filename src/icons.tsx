@@ -86,6 +86,12 @@ export const MarginIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const OutlineIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6h16M8 12h12M8 18h12" />
+  </Icon>
+);
+
 export const MoreIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth={3} />
