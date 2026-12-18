@@ -167,6 +167,16 @@ body {
   color: var(--color-canvas);
 }
 
+/* Extra Cmd+D ranges (see multicursor.ts), drawn like the native selection and caret. */
+.ogam-multi-selection {
+  background: Highlight;
+}
+
+.ogam-multi-caret {
+  margin-right: -1px;
+  border-left: 1px solid currentColor;
+}
+
 /* Heading folds (see folds.ts): a chevron in the left gutter, hidden blocks stay in the file. */
 .ogam-editor :is(h1, h2, h3, h4, h5, h6) {
   position: relative;

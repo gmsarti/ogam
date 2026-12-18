@@ -12,6 +12,7 @@ import { tableExtensions } from "./tables";
 import { unescapeWikiLinks, WikiLinks } from "./wiki-links";
 import { WritingModesExtension } from "./writing-modes";
 import { Spellcheck } from "./spellcheck";
+import { MultiCursor } from "./multicursor";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
 const MarkdownLinkInput = Extension.create({
@@ -57,6 +58,7 @@ export const editorExtensions = [
   WikiLinks,
   WritingModesExtension,
   Spellcheck,
+  MultiCursor,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 

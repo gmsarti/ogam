@@ -43,6 +43,7 @@ import {
   SidebarIcon,
 } from "./icons";
 import { LinkSuggest } from "./LinkSuggest";
+import { selectNextOccurrence } from "./multicursor";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
 import { ProjectSearch } from "./ProjectSearch";
@@ -563,6 +564,10 @@ function App() {
         editor.view.dispatch(
           setSpellcheck(editor.state, !spellcheckOn(editor.state)),
         ),
+    },
+    {
+      label: "Selecionar próxima ocorrência",
+      run: () => selectNextOccurrence(editor.view),
     },
     {
       label: "Mostrar/ocultar barra lateral",

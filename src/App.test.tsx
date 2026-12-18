@@ -618,6 +618,19 @@ async function openProjectFile(markdown: string): Promise<Editor> {
   return (dom as HTMLElement & { editor: Editor }).editor;
 }
 
+test("the palette and Cmd+D select the next occurrences", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("Um gato e outro gato.\n");
+  act(() => {
+    editor.commands.setTextSelection(5);
+  });
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("Selecionar próxima{Enter}");
+  await user.keyboard("{Meta>}d{/Meta}");
+  await user.keyboard("rato");
+  expect(editor.getText()).toBe("Um rato e outro rato.");
+});
+
 const comment: documents.Comment = {
   id: "c1",
   file: "capitulos/um.md",
