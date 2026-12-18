@@ -19,6 +19,7 @@ import {
   readMarkdown,
   readRecovery,
   readSections,
+  readTags,
   removeSection,
   renameEntry,
   setOrder,
@@ -53,6 +54,7 @@ import { LinkSuggest } from "./LinkSuggest";
 import { selectNextOccurrence } from "./multicursor";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
+import { tagList, type Tag } from "./tags";
 import { ProjectSearch } from "./ProjectSearch";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
@@ -136,6 +138,7 @@ interface Project {
   root: string;
   sections: Section[];
   entries: ProjectEntry[];
+  tags: Tag[];
 }
 
 function today(): string {
@@ -145,11 +148,12 @@ function today(): string {
 }
 
 async function loadProject(root: string): Promise<Project> {
-  const [sections, entries] = await Promise.all([
+  const [sections, entries, fileTags] = await Promise.all([
     readSections(root),
     listProject(root),
+    readTags(root),
   ]);
-  return { root, sections, entries };
+  return { root, sections, entries, tags: tagList(fileTags) };
 }
 
 function App() {
@@ -158,6 +162,8 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [tagPicker, setTagPicker] = useState(false);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   // The right side shows one panel at a time.
   const [panel, setPanel] = useState<
     "comments" | "outline" | "backlinks" | null
@@ -243,6 +249,7 @@ function App() {
 
   function showProject(opened: Project) {
     setProject(opened);
+    setTagFilter(null);
     localStorage.setItem(LAST_PROJECT, opened.root);
     rememberProject(
       opened.root,
@@ -751,6 +758,9 @@ function App() {
       run: () => setGoalPrompt("document"),
     },
     { label: "Definir meta diária…", run: () => setGoalPrompt("daily") },
+    ...(project !== null && project.tags.length > 0
+      ? [{ label: "Filtrar por tag…", run: () => setTagPicker(true) }]
+      : []),
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
@@ -997,6 +1007,9 @@ function App() {
             sections={project.sections}
             current={path}
             actions={sidebarActions}
+            tags={project.tags}
+            tag={tagFilter}
+            setTag={setTagFilter}
           />
         )}
         {showWelcome && (
@@ -1121,6 +1134,27 @@ function App() {
             }
             if (goal !== null && goalPrompt === "document")
               editor.view.dispatch(setDocumentGoal(editor.state, goal));
+            editor.view.focus();
+          }}
+        />
+      )}
+      {tagPicker && project !== null && (
+        <Palette
+          root={null}
+          entries={[]}
+          recent={[]}
+          placeholder="Filtrar por tag…"
+          commands={project.tags.map((t) => ({
+            label: `#${t.name} (${t.files.length})`,
+            run: () => {
+              setTagFilter(t.key);
+              setSidebarOpen(true);
+              setProjectSearch(null);
+            },
+          }))}
+          openFile={() => {}}
+          close={() => {
+            setTagPicker(false);
             editor.view.focus();
           }}
         />

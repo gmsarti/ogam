@@ -12,6 +12,7 @@ import {
 } from "./icons";
 import { KIND_LABELS } from "./kinds";
 import { reorder, sortByOrder } from "./order";
+import { filterTree, type Tag } from "./tags";
 
 const SECTION_KINDS: Record<SectionKind, { label: string; folder: string }> = {
   diario: { label: KIND_LABELS.diario, folder: "diario" },
@@ -69,6 +70,10 @@ interface SidebarProps {
   sections: Section[];
   current: string | null;
   actions: SidebarActions;
+  tags: Tag[];
+  /** Key of the tag filtering the tree, if any. */
+  tag: string | null;
+  setTag: (key: string | null) => void;
 }
 
 type Editing =
@@ -113,7 +118,11 @@ export function Sidebar({
   sections,
   current,
   actions,
+  tags,
+  tag,
+  setTag,
 }: SidebarProps) {
+  const active = tags.find((t) => t.key === tag);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [addingSection, setAddingSection] = useState(false);
   const [drag, setDrag] = useState<ProjectEntry | null>(null);
@@ -515,8 +524,47 @@ export function Sidebar({
             <MoreIcon className="size-3.5" />
           </button>
         </div>
-        {tree(entries, root)}
+        {active !== undefined && (
+          <div className="mb-1 px-3">
+            <span className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-xs text-ink ring-1 ring-accent/40">
+              #{active.name}
+              <button
+                type="button"
+                aria-label="Limpar filtro de tag"
+                onClick={() => setTag(null)}
+                className="text-muted hover:text-ink"
+              >
+                <CloseIcon className="size-3" />
+              </button>
+            </span>
+          </div>
+        )}
+        {tree(
+          active === undefined ? entries : filterTree(entries, active.files),
+          root,
+        )}
       </div>
+      {tags.length > 0 && (
+        <div className="max-h-40 overflow-y-auto border-t border-line px-3 py-2">
+          <h2 className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+            Tags
+          </h2>
+          <ul className="flex flex-wrap gap-1">
+            {tags.map((t) => (
+              <li key={t.key}>
+                <button
+                  type="button"
+                  aria-pressed={t.key === active?.key}
+                  onClick={() => setTag(t.key === active?.key ? null : t.key)}
+                  className="rounded px-1.5 py-0.5 text-xs text-ink/85 hover:bg-line aria-pressed:bg-accent/15 aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-accent/40"
+                >
+                  #{t.name} <span className="text-muted">{t.files.length}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-col gap-1 border-t border-line px-3 py-2">
         <AddSection
           open={addingSection}
