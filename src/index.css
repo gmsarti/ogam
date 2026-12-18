@@ -158,3 +158,45 @@ body {
   background: rgb(234 179 8 / 0.6);
   color: var(--color-canvas);
 }
+
+/* Heading folds (see folds.ts): a chevron in the left gutter, hidden blocks stay in the file. */
+.ogam-editor :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+}
+
+.ogam-fold-toggle {
+  position: absolute;
+  top: 0;
+  left: -1.5rem;
+  display: flex;
+  align-items: center;
+  height: 1lh;
+  color: var(--color-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ogam-fold-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  transform: rotate(90deg);
+}
+
+.ogam-editor :hover > .ogam-fold-toggle,
+.ogam-fold-closed > .ogam-fold-toggle {
+  opacity: 1;
+}
+
+.ogam-fold-closed > .ogam-fold-toggle svg {
+  transform: none;
+}
+
+.ogam-fold-closed::after {
+  content: "…";
+  color: var(--color-muted);
+  margin-left: 0.4em;
+}
+
+.ogam-folded {
+  display: none;
+}

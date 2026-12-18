@@ -820,3 +820,49 @@ test("the palette goes back to the start screen", async () => {
   expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
   expect(localStorage.getItem("ogam.lastProject")).toBeNull();
 });
+
+test("the outline lists the headings and moves the cursor to one", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("# Um\n\nA\n\n## Dois\n\nB\n");
+  expect(
+    screen.getByRole("complementary", { name: "Comentários" }),
+  ).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Mostrar estrutura" }));
+  const outline = screen.getByRole("complementary", {
+    name: "Estrutura do documento",
+  });
+  // One panel at a time on the right.
+  expect(
+    screen.queryByRole("complementary", { name: "Comentários" }),
+  ).toBeNull();
+  const items = within(outline).getAllByRole("button");
+  expect(items.map((b) => b.textContent)).toEqual(["Um", "Dois"]);
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("Recolher todos{Enter}");
+  expect(document.querySelectorAll(".ogam-folded")).toHaveLength(3);
+  await user.click(within(outline).getByRole("button", { name: "Dois" }));
+  // Inside the folded "Um", so it unfolds; "Dois" stays folded.
+  expect(editor.state.selection.head).toBe(8);
+  expect(
+    [...document.querySelectorAll(".ogam-folded")].map((el) => el.textContent),
+  ).toEqual(["B"]);
+  expect(
+    within(outline)
+      .getByRole("button", { name: "Dois" })
+      .getAttribute("aria-current"),
+  ).toBe("location");
+
+  act(() => {
+    editor.commands.setContent("Sem títulos.", { contentType: "markdown" });
+  });
+  expect(
+    await within(outline).findByText("Nenhum título neste documento."),
+  ).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Mostrar comentários" }));
+  expect(
+    screen.queryByRole("complementary", { name: "Estrutura do documento" }),
+  ).toBeNull();
+});
