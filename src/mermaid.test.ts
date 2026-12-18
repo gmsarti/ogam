@@ -97,6 +97,19 @@ test("diagramError drops mermaid's english and keeps the excerpt", () => {
   );
 });
 
+test("the dark theme uses the app's colours", async () => {
+  editorWith(DOC);
+  await waitFor(() => expect(mermaid.initialize).toHaveBeenCalled());
+  expect(mermaid.initialize.mock.calls[0]?.[0]).toMatchObject({
+    theme: "base",
+    themeVariables: {
+      darkMode: true,
+      primaryColor: "#1c1d26",
+      primaryBorderColor: "#3b3d4a",
+    },
+  });
+});
+
 test("insertDiagram adds a mermaid block with an example", () => {
   const editor = editorWith("Texto");
   editor.commands.setTextSelection(editor.state.doc.content.size);

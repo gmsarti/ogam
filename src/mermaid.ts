@@ -31,7 +31,8 @@ function initialize(mermaid: typeof import("mermaid").default) {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
-    theme: light ? "default" : "dark",
+    // "base" is the only theme that takes every themeVariable as given.
+    theme: light ? "default" : "base",
     themeVariables: light
       ? {
           background: "#faf8f3",
@@ -42,11 +43,12 @@ function initialize(mermaid: typeof import("mermaid").default) {
           fontFamily: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
         }
       : {
+          darkMode: true,
           background: "#121316",
-          primaryColor: "#16171c",
-          primaryBorderColor: "#6366f1",
+          primaryColor: "#1c1d26",
+          primaryBorderColor: "#3b3d4a",
           primaryTextColor: "#e4e4e9",
-          lineColor: "#8b8d98",
+          lineColor: "#6b6d78",
           fontFamily: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
         },
   });
@@ -188,7 +190,7 @@ export const MermaidDiagrams = Extension.create({
 export async function diagramSvg(code: string): Promise<string> {
   const mermaid = await loadMermaid();
   // The directive overrides the editor's dark theme for this diagram only.
-  const light = `%%{init: {"theme": "neutral", "themeVariables": {"background": "#ffffff", "primaryColor": "#f4f4f5", "primaryTextColor": "#1f2937", "lineColor": "#52525b"}}}%%\n`;
+  const light = `%%{init: {"theme": "neutral", "themeVariables": {"darkMode": false, "background": "#ffffff", "primaryColor": "#f4f4f5", "primaryTextColor": "#1f2937", "lineColor": "#52525b"}}}%%\n`;
   const { svg } = await mermaid.render(`ogam-export-${nextId++}`, light + code);
   return svg;
 }
