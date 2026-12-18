@@ -33,6 +33,12 @@ import {
   type Section,
 } from "./documents";
 import { Backlinks } from "./Backlinks";
+import {
+  bookFiles,
+  EXPORT_FORMATS,
+  exportFiles,
+  type ExportFormat,
+} from "./export";
 import { quoteSelection } from "./comments";
 import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { setAppMenu } from "./context-menu";
@@ -160,6 +166,7 @@ function App() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [tagPicker, setTagPicker] = useState(false);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [bookExport, setBookExport] = useState(false);
   // The right side shows one panel at a time.
   const [panel, setPanel] = useState<
     "comments" | "outline" | "backlinks" | null
@@ -677,6 +684,41 @@ function App() {
     }
   });
 
+  // The Livro section holding the open file, exported whole in its manual order.
+  const book = project?.sections
+    .filter((s) => s.kind === "livro")
+    .map((section) => ({
+      section,
+      folder: project.entries.find(
+        (e) => e.kind === "folder" && e.name === section.folder,
+      ),
+    }))
+    .find(({ folder }) => folder !== undefined && within(path, folder.path));
+
+  function exportAs(format: ExportFormat, whole: boolean) {
+    if (path === null) return;
+    const folder = book?.folder;
+    void run(() =>
+      whole && book !== undefined && folder !== undefined
+        ? exportFiles(
+            editor,
+            format,
+            bookFiles(folder, book.section.order ?? []),
+            path,
+            commentRoot,
+            folder.path,
+          )
+        : exportFiles(
+            editor,
+            format,
+            [path],
+            path,
+            commentRoot,
+            path.replace(/\.md$/i, ""),
+          ),
+    );
+  }
+
   const paletteCommands: PaletteCommand[] = [
     ...(project?.sections.some((s) => s.kind === "diario")
       ? [
@@ -756,6 +798,15 @@ function App() {
       ? [{ label: "Filtrar por tag…", run: () => setTagPicker(true) }]
       : []),
     { label: "Configurações…", run: () => setSettingsOpen(true) },
+    ...(path !== null
+      ? EXPORT_FORMATS.map(([name, format]) => ({
+          label: `Exportar como ${name}…`,
+          run: () => exportAs(format, false),
+        }))
+      : []),
+    ...(book !== undefined
+      ? [{ label: "Exportar o Livro inteiro…", run: () => setBookExport(true) }]
+      : []),
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
@@ -1136,6 +1187,23 @@ function App() {
               updateSettings({ dailyGoal: goal });
             if (goal !== null && goalPrompt === "document")
               editor.view.dispatch(setDocumentGoal(editor.state, goal));
+            editor.view.focus();
+          }}
+        />
+      )}
+      {bookExport && (
+        <Palette
+          root={null}
+          entries={[]}
+          recent={[]}
+          placeholder="Exportar o Livro como…"
+          commands={EXPORT_FORMATS.map(([name, format]) => ({
+            label: name,
+            run: () => exportAs(format, true),
+          }))}
+          openFile={() => {}}
+          close={() => {
+            setBookExport(false);
             editor.view.focus();
           }}
         />

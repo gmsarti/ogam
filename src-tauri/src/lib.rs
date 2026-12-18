@@ -2,6 +2,7 @@ mod assets;
 mod comments;
 mod documents;
 mod error;
+mod export;
 mod files;
 mod links;
 mod projects;
@@ -26,6 +27,12 @@ async fn read_markdown(path: PathBuf) -> Result<String, AppError> {
 #[tauri::command]
 async fn write_markdown(path: PathBuf, content: String) -> Result<(), AppError> {
     documents::write(&path, &content)
+}
+
+/// Writes an exported document where the user chose in the save dialog, inside the project or not.
+#[tauri::command]
+async fn write_export(path: PathBuf, bytes: Vec<u8>) -> Result<(), AppError> {
+    export::write(&path, &bytes)
 }
 
 #[tauri::command]
@@ -249,6 +256,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_markdown,
             write_markdown,
+            write_export,
             list_project,
             create_markdown,
             read_sections,

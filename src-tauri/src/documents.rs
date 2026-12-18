@@ -45,11 +45,11 @@ pub fn create(path: &Path, content: &str) -> Result<(), AppError> {
     }
 }
 
-pub fn write_atomic(path: &Path, content: &str) -> Result<(), AppError> {
+pub fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> Result<(), AppError> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".ogam-tmp");
     let tmp = PathBuf::from(tmp);
-    let result = write_synced(&tmp, content).and_then(|()| fs::rename(&tmp, path));
+    let result = write_synced(&tmp, content.as_ref()).and_then(|()| fs::rename(&tmp, path));
     if let Err(err) = result {
         let _ = fs::remove_file(&tmp);
         return Err(AppError::from_io(path, err));
@@ -57,9 +57,9 @@ pub fn write_atomic(path: &Path, content: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn write_synced(path: &Path, content: &str) -> io::Result<()> {
+fn write_synced(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut file = File::create(path)?;
-    file.write_all(content.as_bytes())?;
+    file.write_all(content)?;
     file.sync_all()
 }
 

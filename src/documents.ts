@@ -18,6 +18,24 @@ export async function pickSavePath(
   return save({ filters: markdownFilter, defaultPath });
 }
 
+/** Where to write an export; `defaultPath` already has the extension. */
+export function pickExportPath(
+  defaultPath: string,
+  extension: "html" | "docx",
+): Promise<string | null> {
+  const name = extension === "html" ? "HTML" : "Word";
+  return save({ filters: [{ name, extensions: [extension] }], defaultPath });
+}
+
+/** Writes an exported `.html` or `.docx` file. */
+export async function writeExport(
+  path: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  // shortcut: bytes travel as a JSON number array (~4x their size), like saveAsset; switch to a raw IPC body if big books feel slow
+  await invoke("write_export", { path, bytes: Array.from(bytes) });
+}
+
 export function pickFolder(): Promise<string | null> {
   return open({ multiple: false, directory: true });
 }

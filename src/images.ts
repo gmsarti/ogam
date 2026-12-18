@@ -33,7 +33,7 @@ export function setImageContext(
   path = nextPath;
 }
 
-function mime(src: string): string {
+export function mime(src: string): string {
   const ext = /\.(\w+)$/.exec(src)?.[1]?.toLowerCase();
   const type = Object.keys(EXTENSIONS).find((t) => EXTENSIONS[t] === ext);
   return type ?? (ext === "jpeg" ? "image/jpeg" : "");
@@ -46,18 +46,28 @@ function resolve(src: string): Promise<string> {
   if (path === null) return Promise.reject(new Error("untitled"));
   let url = urls.get(src);
   if (url === undefined) {
-    let file = src;
-    try {
-      file = decodeURI(src);
-    } catch {
-      // Not percent-encoded: use as written.
-    }
-    url = readAsset(root, path, file).then((bytes) =>
+    url = imageBytes(root, path, src).then((bytes) =>
       URL.createObjectURL(new Blob([bytes], { type: mime(src) })),
     );
     urls.set(src, url);
   }
   return url;
+}
+
+/** The bytes of the local image `src` written in `file`; remote images are never fetched. */
+export function imageBytes(
+  fileRoot: string | null,
+  file: string,
+  src: string,
+): Promise<ArrayBuffer> {
+  if (/^https?:/i.test(src)) return Promise.reject(new Error("remote"));
+  let decoded = src;
+  try {
+    decoded = decodeURI(src);
+  } catch {
+    // Not percent-encoded: use as written.
+  }
+  return readAsset(fileRoot, file, decoded);
 }
 
 function timestamp(): string {

@@ -68,7 +68,7 @@ export const editorExtensions = [
 ];
 
 // YAML frontmatter is edited as a code block with this language and restored on save.
-const FRONTMATTER_LANGUAGE = "yaml-frontmatter";
+export const FRONTMATTER_LANGUAGE = "yaml-frontmatter";
 const FRONTMATTER = /^---\n([\s\S]*?\n)?---(?:\n|$)/;
 const FRONTMATTER_BLOCK = new RegExp(
   "^```" + FRONTMATTER_LANGUAGE + "\\n([\\s\\S]*?)\\n?```(?:\\n+|$)",

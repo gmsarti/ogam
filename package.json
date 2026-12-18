@@ -30,6 +30,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "docx": "9.16.2",
     "mermaid": "^13.0.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

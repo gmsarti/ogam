@@ -7,6 +7,7 @@ use std::path::Path;
 #[derive(Debug, PartialEq, Eq)]
 pub enum AppError {
     NotMarkdown,
+    NotExport,
     NotFound,
     PermissionDenied,
     NotUtf8,
@@ -40,6 +41,7 @@ impl fmt::Display for AppError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
             Self::NotMarkdown => "Apenas arquivos .md são suportados.",
+            Self::NotExport => "Exporte como .html ou .docx.",
             Self::NotFound => "Arquivo não encontrado.",
             Self::PermissionDenied => "Sem permissão para acessar o arquivo.",
             Self::NotUtf8 => "O arquivo não é um texto UTF-8 válido.",
