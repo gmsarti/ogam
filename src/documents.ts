@@ -311,3 +311,14 @@ export interface FileTags {
 export function readTags(root: string): Promise<FileTags[]> {
   return invoke<FileTags[]>("read_tags", { root });
 }
+
+/** The app's settings file; null when it does not exist yet. */
+export function readSettings(): Promise<Record<string, unknown> | null> {
+  return invoke<Record<string, unknown> | null>("read_settings");
+}
+
+export async function writeSettings(
+  settings: Record<string, unknown>,
+): Promise<void> {
+  await invoke("write_settings", { settings });
+}

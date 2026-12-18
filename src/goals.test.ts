@@ -7,9 +7,7 @@ import {
 } from "./markdown-editor";
 import {
   addWordsToday,
-  dailyGoal,
   documentGoal,
-  setDailyGoal,
   setDocumentGoal,
   wordsToday,
 } from "./goals";
@@ -77,14 +75,6 @@ test("setting the goal is one undoable change", () => {
   setGoal(editor, 300);
   editor.commands.undo();
   expect(toMarkdownFile(editor)).toBe("---\ntitle: X\n---\n\nTexto\n");
-});
-
-test("the daily goal is a preference; 0 removes it", () => {
-  expect(dailyGoal()).toBe(0);
-  setDailyGoal(1000);
-  expect(dailyGoal()).toBe(1000);
-  setDailyGoal(0);
-  expect(localStorage.getItem("ogam.prefs.dailyGoal")).toBeNull();
 });
 
 test("words today add up, never go below 0 and restart each day", () => {

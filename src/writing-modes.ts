@@ -2,6 +2,7 @@ import { Extension, textInputRule, type InputRule } from "@tiptap/react";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { settings, updateSettings } from "./settings";
 
 export interface WritingModes {
   focus: boolean;
@@ -17,19 +18,9 @@ const DEFAULTS: WritingModes = {
   typography: true,
 };
 
-// shortcut: localStorage in the app's webview data, move to the settings file with Configurações (2.22)
-const PREF = "ogam.prefs.";
-
 function loadModes(): WritingModes {
-  const load = (mode: WritingMode) => {
-    const saved = localStorage.getItem(PREF + mode);
-    return saved === null ? DEFAULTS[mode] : saved === "true";
-  };
-  return {
-    focus: load("focus"),
-    typewriter: load("typewriter"),
-    typography: load("typography"),
-  };
+  const { focus, typewriter, typography } = settings();
+  return { focus, typewriter, typography };
 }
 
 const modesKey = new PluginKey<WritingModes>("writingModes");
@@ -41,7 +32,7 @@ export function writingModes(state: EditorState): WritingModes {
 /** Turns a mode on or off and remembers it for the next start. */
 export function toggleWritingMode(view: EditorView, mode: WritingMode): void {
   const on = !writingModes(view.state)[mode];
-  localStorage.setItem(PREF + mode, String(on));
+  updateSettings({ [mode]: on });
   view.dispatch(
     view.state.tr
       .setMeta(modesKey, { [mode]: on })

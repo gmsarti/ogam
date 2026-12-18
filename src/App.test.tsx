@@ -15,6 +15,7 @@ import { showMenu, type MenuEntry } from "./context-menu";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
+import { DEFAULT_SETTINGS, settings, updateSettings } from "./settings";
 
 vi.mock("./documents", () => ({
   addComment: vi.fn(),
@@ -52,6 +53,8 @@ vi.mock("./documents", () => ({
   snapshotVersion: vi.fn(() => Promise.resolve()),
   listVersions: vi.fn(),
   readVersion: vi.fn(),
+  readSettings: vi.fn(() => Promise.resolve(null)),
+  writeSettings: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
@@ -74,6 +77,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 const docs = vi.mocked(documents);
 
 beforeEach(() => {
+  updateSettings(DEFAULT_SETTINGS);
   vi.clearAllMocks();
   localStorage.clear();
   docs.readSections.mockResolvedValue([]);
@@ -1138,7 +1142,7 @@ test("the palette toggles the spell checker and right-click stays native", async
     screen.getByRole("option", { name: "Desativar corretor ortográfico" }),
   );
   expect(dom.getAttribute("spellcheck")).toBe("false");
-  expect(localStorage.getItem("ogam.prefs.spellcheck")).toBe("false");
+  expect(settings().spellcheck).toBe(false);
 
   await user.keyboard("{Meta>}p{/Meta}");
   await user.click(
@@ -1186,7 +1190,7 @@ test("the status bar shows the document and daily goals set from the palette", a
   });
   expect(daily.textContent).toBe("hoje 3 / 3");
   expect(daily.className).toContain("text-accent");
-  expect(localStorage.getItem("ogam.prefs.dailyGoal")).toBe("3");
+  expect(settings().dailyGoal).toBe(3);
 
   // Opening another document adds nothing to today.
   docs.pickMarkdownFile.mockResolvedValue("/notes/outro.md");
@@ -1306,7 +1310,10 @@ test("with autosave off, edits only become a draft and switching asks", async ()
   await user.click(
     screen.getByRole("option", { name: "Desativar salvamento automático" }),
   );
-  expect(localStorage.getItem("ogam.prefs.autosave")).toBe("false");
+  expect(settings().autosave).toBe(false);
+  expect(docs.writeSettings).toHaveBeenLastCalledWith(
+    expect.objectContaining({ autosave: false }),
+  );
 
   await typeAtEnd(user, " novo");
   await act(() => vi.advanceTimersByTimeAsync(2000));
@@ -1527,4 +1534,58 @@ test("tags in the sidebar and the palette filter the tree", async () => {
   expect(
     within(sidebar).queryByRole("button", { name: "Limpar filtro de tag" }),
   ).toBeNull();
+});
+
+test("Cmd+, opens the settings; changes apply at once and Esc closes", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("# Um\n\nTexto\n");
+  const dom = editor.view.dom;
+
+  await user.keyboard("{Meta>}[Comma]{/Meta}");
+  const dialog = screen.getByRole("dialog", { name: "Configurações" });
+  expect(within(dialog).getByRole("heading", { name: "Geral" })).toBeTruthy();
+
+  await user.click(
+    within(dialog).getByRole("switch", { name: "Corretor ortográfico" }),
+  );
+  expect(dom.getAttribute("spellcheck")).toBe("false");
+  await user.click(within(dialog).getByRole("switch", { name: "Modo foco" }));
+  expect(dom.classList).toContain("focus-mode");
+  await user.click(
+    within(dialog).getByRole("switch", { name: "Salvamento automático" }),
+  );
+  expect(settings().autosave).toBe(false);
+
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  await user.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Tema" }),
+    "Claro",
+  );
+  expect(document.documentElement.dataset.theme).toBe("light");
+  await user.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Tamanho do texto" }),
+    "19 px",
+  );
+  expect(document.documentElement.style.getPropertyValue("--editor-size")).toBe(
+    "19px",
+  );
+  expect(docs.writeSettings).toHaveBeenLastCalledWith(
+    expect.objectContaining({ theme: "light", textSize: 19, autosave: false }),
+  );
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull();
+
+  // The palette sees the same settings.
+  await user.keyboard("{Meta>}p{/Meta}");
+  expect(
+    screen.getByRole("option", { name: "Ativar corretor ortográfico" }),
+  ).toBeTruthy();
+  await user.click(screen.getByRole("option", { name: "Desativar modo foco" }));
+  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.click(screen.getByRole("option", { name: "Configurações…" }));
+  expect(
+    (screen.getByRole("switch", { name: "Modo foco" }) as HTMLInputElement)
+      .checked,
+  ).toBe(false);
 });

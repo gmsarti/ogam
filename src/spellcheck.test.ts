@@ -1,14 +1,19 @@
 import { Editor } from "@tiptap/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   editorExtensions,
   fromMarkdownFile,
   toMarkdownFile,
 } from "./markdown-editor";
+import { DEFAULT_SETTINGS, updateSettings } from "./settings";
 import { setSpellcheck, spellcheckOn } from "./spellcheck";
 
 const editors: Editor[] = [];
-beforeEach(() => localStorage.clear());
+vi.mock(import("./documents"), async (original) => ({
+  ...(await original()),
+  writeSettings: vi.fn(() => Promise.resolve()),
+}));
+beforeEach(() => updateSettings(DEFAULT_SETTINGS));
 afterEach(() => {
   for (const e of editors.splice(0)) e.destroy();
 });
