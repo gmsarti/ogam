@@ -3,6 +3,7 @@ mod documents;
 mod error;
 mod files;
 mod projects;
+mod search;
 mod sections;
 
 use error::AppError;
@@ -117,6 +118,22 @@ async fn delete_comment(root: PathBuf, id: String) -> Result<(), AppError> {
     comments::delete(&root, &id)
 }
 
+#[tauri::command]
+async fn search_project(root: PathBuf, query: search::Query) -> Result<search::Results, AppError> {
+    search::search(&root, &query)
+}
+
+/// Replaces in one file of the project, or in all of them when `file` is absent.
+#[tauri::command]
+async fn replace_in_project(
+    root: PathBuf,
+    query: search::Query,
+    replacement: String,
+    file: Option<PathBuf>,
+) -> Result<usize, AppError> {
+    search::replace(&root, &query, &replacement, file.as_deref())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
@@ -141,6 +158,8 @@ pub fn run() {
             add_comment,
             set_comment_resolved,
             delete_comment,
+            search_project,
+            replace_in_project,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {
