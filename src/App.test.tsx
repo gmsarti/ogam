@@ -32,6 +32,7 @@ vi.mock("./documents", () => ({
   trashEntry: vi.fn(),
   listProject: vi.fn(),
   readSections: vi.fn(),
+  readTags: vi.fn(),
   removeSection: vi.fn(),
   pickFolder: vi.fn(),
   pickMarkdownFile: vi.fn(),
@@ -76,6 +77,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   docs.readSections.mockResolvedValue([]);
+  docs.readTags.mockResolvedValue([]);
   docs.readComments.mockResolvedValue([]);
 });
 afterEach(() => {
@@ -1481,4 +1483,48 @@ test("restores a previous version in one undo step and snapshots on save", async
       false,
     ),
   );
+});
+
+test("tags in the sidebar and the palette filter the tree", async () => {
+  const user = userEvent.setup();
+  docs.readTags.mockResolvedValue([
+    { path: "/livro/capitulos/um.md", tags: ["Rascunho", "fim"] },
+    { path: "/livro/ideias.md", tags: ["rascunho"] },
+  ]);
+  const sidebar = await openTestProject();
+  expect(docs.readTags).toHaveBeenCalledWith("/livro");
+  const tagButton = (name: string) =>
+    within(sidebar).getByRole("button", { name });
+
+  await user.click(tagButton("#fim 1"));
+  expect(within(sidebar).queryByRole("button", { name: "ideias" })).toBeNull();
+  expect(within(sidebar).getByRole("button", { name: "um" })).toBeTruthy();
+  expect(tagButton("#fim 1").getAttribute("aria-pressed")).toBe("true");
+
+  // Clicking the active tag clears it.
+  await user.click(tagButton("#fim 1"));
+  expect(within(sidebar).getByRole("button", { name: "ideias" })).toBeTruthy();
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    "filtrar por tag",
+  );
+  await user.keyboard("{Enter}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Filtrar por tag" }),
+    "rascunho",
+  );
+  await user.keyboard("{Enter}");
+  expect(tagButton("#Rascunho 2").getAttribute("aria-pressed")).toBe("true");
+  expect(within(sidebar).getByRole("button", { name: "ideias" })).toBeTruthy();
+  expect(within(sidebar).getByRole("button", { name: "um" })).toBeTruthy();
+
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Limpar filtro de tag" }),
+  );
+  expect(tagButton("#Rascunho 2").getAttribute("aria-pressed")).toBe("false");
+  expect(
+    within(sidebar).queryByRole("button", { name: "Limpar filtro de tag" }),
+  ).toBeNull();
 });

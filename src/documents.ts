@@ -301,3 +301,13 @@ export function readVersion(
 ): Promise<string> {
   return invoke<string>("read_version", { root, path, id });
 }
+
+/** A project file with tags in its frontmatter, as first written. */
+export interface FileTags {
+  path: string;
+  tags: string[];
+}
+
+export function readTags(root: string): Promise<FileTags[]> {
+  return invoke<FileTags[]>("read_tags", { root });
+}

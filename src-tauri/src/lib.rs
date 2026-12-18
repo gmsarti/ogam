@@ -9,6 +9,8 @@ mod recovery;
 mod search;
 mod sections;
 mod versions;
+
+mod tags;
 mod watcher;
 
 use error::AppError;
@@ -182,6 +184,11 @@ async fn read_version(root: PathBuf, path: PathBuf, id: String) -> Result<String
     versions::read(&root, &path, &id)
 }
 
+#[tauri::command]
+async fn read_tags(root: PathBuf) -> Result<Vec<tags::FileTags>, AppError> {
+    tags::read(&root)
+}
+
 fn recovery_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     let dir = app.path().app_data_dir().map_err(|err| {
         eprintln!("app data dir: {err}");
@@ -245,6 +252,7 @@ pub fn run() {
             save_asset,
             read_asset,
             backlinks,
+            read_tags,
             write_draft,
             read_draft,
             delete_draft,

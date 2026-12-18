@@ -15,6 +15,7 @@ interface PaletteProps {
   commands: PaletteCommand[];
   openFile: (path: string) => void;
   close: () => void;
+  placeholder?: string;
 }
 
 interface Row {
@@ -31,6 +32,7 @@ export function Palette({
   commands,
   openFile,
   close,
+  placeholder = "Buscar arquivos ou comandos…",
 }: PaletteProps) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -113,8 +115,8 @@ export function Palette({
           aria-activedescendant={
             active >= 0 ? `palette-option-${active}` : undefined
           }
-          aria-label="Buscar arquivos ou comandos"
-          placeholder="Buscar arquivos ou comandos…"
+          aria-label={placeholder.replace("…", "")}
+          placeholder={placeholder}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
