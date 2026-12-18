@@ -5,6 +5,7 @@ import {
   ChevronIcon,
   CloseIcon,
   FileIcon,
+  ImageIcon,
   FolderIcon,
   KindIcon,
   MoreIcon,
@@ -227,6 +228,8 @@ export function Sidebar({
       text: "Mover para a Lixeira",
       action: () => actions.trash(entry),
     };
+    // No rename: it would add .md and break the links that show the image.
+    if (entry.kind === "image") return [common[1], "separator", trash];
     if (entry.kind === "file") {
       return [
         ...common,
@@ -396,6 +399,23 @@ export function Sidebar({
               <MoreIcon className="size-3.5" />
             </button>
           );
+          if (entry.kind === "image") {
+            return (
+              <li key={entry.path} className="group flex items-center">
+                <button
+                  type="button"
+                  title="Mostrar no Finder"
+                  onClick={() => actions.reveal(entry.path)}
+                  onContextMenu={menu}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-muted hover:bg-line"
+                >
+                  <ImageIcon className="size-3.5" />
+                  <span className="truncate">{entry.name}</span>
+                </button>
+                {more}
+              </li>
+            );
+          }
           if (entry.kind === "file") {
             return (
               <li

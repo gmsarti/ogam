@@ -12,7 +12,7 @@ import App from "./App";
 import * as documents from "./documents";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { showMenu, type MenuEntry } from "./context-menu";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
 import { DEFAULT_SETTINGS, settings, updateSettings } from "./settings";
@@ -1650,4 +1650,52 @@ test("export commands show for an open document, and the whole Livro only inside
     "/livro/capitulos.html",
     "html",
   );
+});
+
+test("a change reported for a file left meanwhile does not replace the new one", async () => {
+  const disk = captureDiskChanges();
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.writeMarkdown.mockResolvedValue();
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  // The refresh of the tree is slow; another file opens before it ends.
+  let finishTree: (tree: typeof projectTree) => void = () => {};
+  docs.listProject.mockImplementationOnce(
+    () => new Promise((resolve) => (finishTree = resolve)),
+  );
+  docs.readMarkdown.mockResolvedValue("# Ideias\n");
+  await disk.emit(["/livro/capitulos/um.md"]);
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByRole("heading", { name: "Ideias" });
+  docs.readMarkdown.mockResolvedValue("# Um mudado\n");
+  await act(async () => finishTree(projectTree));
+
+  expect(screen.getByRole("heading", { name: "Ideias" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Um mudado" })).toBeNull();
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(docs.writeMarkdown).toHaveBeenCalled());
+  for (const [target, text] of docs.writeMarkdown.mock.calls)
+    expect([target, text]).not.toEqual([
+      "/livro/capitulos/um.md",
+      "# Ideias\n",
+    ]);
+});
+
+test("images show in the sidebar and reveal in Finder instead of opening", async () => {
+  const user = userEvent.setup();
+  docs.pickFolder.mockResolvedValue("/livro");
+  docs.listProject.mockResolvedValue([
+    ...projectTree,
+    { kind: "image", name: "foto.png", path: "/livro/foto.png" },
+  ]);
+  render(<App />);
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
+  const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
+
+  await user.click(within(sidebar).getByRole("button", { name: "foto.png" }));
+  expect(vi.mocked(revealItemInDir)).toHaveBeenCalledWith("/livro/foto.png");
+  expect(docs.readMarkdown).not.toHaveBeenCalled();
 });

@@ -42,6 +42,7 @@ export function pickFolder(): Promise<string | null> {
 
 export type ProjectEntry =
   | { kind: "file"; name: string; path: string }
+  | { kind: "image"; name: string; path: string }
   | { kind: "folder"; name: string; path: string; children: ProjectEntry[] };
 
 export function listProject(root: string): Promise<ProjectEntry[]> {

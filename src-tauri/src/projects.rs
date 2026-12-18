@@ -1,10 +1,11 @@
+use crate::assets::is_image;
 use crate::documents::is_markdown;
 use crate::error::AppError;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// A node in the project tree: a `.md` file or a folder.
+/// A node in the project tree: a `.md` file, an image or a folder.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Entry {
@@ -17,9 +18,14 @@ pub enum Entry {
         name: String,
         path: PathBuf,
     },
+    /// Shown so pasted images can be found; not opened in the editor.
+    Image {
+        name: String,
+        path: PathBuf,
+    },
 }
 
-/// Lists folders and `.md` files under `root`: folders first, then by name.
+/// Lists folders, `.md` files and images under `root`: folders first, then by name.
 /// Hidden entries (`.ogam`, `.git`, …) and symlinks are skipped, so the walk
 /// never loops or leaves the project.
 pub fn list(root: &Path) -> Result<Vec<Entry>, AppError> {
@@ -44,11 +50,13 @@ pub fn list(root: &Path) -> Result<Vec<Entry>, AppError> {
             });
         } else if kind.is_file() && is_markdown(&path) {
             entries.push(Entry::File { name, path });
+        } else if kind.is_file() && is_image(&path) {
+            entries.push(Entry::Image { name, path });
         }
     }
     entries.sort_by_key(|entry| match entry {
         Entry::Folder { name, .. } => (0, name.to_lowercase()),
-        Entry::File { name, .. } => (1, name.to_lowercase()),
+        Entry::File { name, .. } | Entry::Image { name, .. } => (1, name.to_lowercase()),
     });
     Ok(entries)
 }
@@ -61,7 +69,9 @@ mod tests {
         entries
             .iter()
             .map(|entry| match entry {
-                Entry::Folder { name, .. } | Entry::File { name, .. } => name.as_str(),
+                Entry::Folder { name, .. }
+                | Entry::File { name, .. }
+                | Entry::Image { name, .. } => name.as_str(),
             })
             .collect()
     }
@@ -73,11 +83,13 @@ mod tests {
         fs::write(root.join("b.md"), "").unwrap();
         fs::write(root.join("A.md"), "").unwrap();
         fs::write(root.join("image.png"), "").unwrap();
+        fs::write(root.join("dados.csv"), "").unwrap();
         fs::create_dir(root.join("notas")).unwrap();
         fs::write(root.join("notas/dia.md"), "").unwrap();
 
         let entries = list(root).unwrap();
-        assert_eq!(names(&entries), ["notas", "A.md", "b.md"]);
+        assert_eq!(names(&entries), ["notas", "A.md", "b.md", "image.png"]);
+        assert!(matches!(entries[3], Entry::Image { .. }));
         let Entry::Folder { children, path, .. } = &entries[0] else {
             panic!("expected folder");
         };
