@@ -89,6 +89,7 @@ O **Ogam** é um aplicativo de leitura, escrita e edição de textos **offline e
     * 2.24 Selecionar a próxima ocorrência da palavra (`Cmd+D`) e editar várias de uma vez com múltiplos cursores, como nos editores de código.
     * 2.25 Salvar o texto sem escapar à toa `[ ] _ * ~` (hoje `a [b] c` vira `a \[b\] c`), e manter listas de tarefas `- [ ]`.
     * 2.26 Cópias locais de cada arquivo, como a Recuperação de arquivos do Obsidian: um instantâneo a cada poucos minutos de edição em `.ogam/`, com uma janela "Versões anteriores" para restaurar. Substituídas pelo histórico com Git na Etapa 3.
+    * 2.27 Ditado em pt-BR, sem internet: transcrição local com Whisper e detecção de voz, texto inserido frase a frase no cursor. O modelo é baixado na primeira ativação. Detalhes em [`docs/prd/etapa-2-27-ditado.md`](prd/etapa-2-27-ditado.md).
   * Histórico de versões de um arquivo fica na Etapa 3, junto com o Git.
 * **Etapa 3 (Sync & Conflitos):** Notebook Linux (SSH + Tailscale + bare repo), botão Sincronizar e tela de conflitos.
 * **Etapa 4 (Agentes de IA):** Integração CLI (Claude Code / Gemini CLI), API opcional e diff visual.
