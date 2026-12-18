@@ -8,6 +8,7 @@ mod projects;
 mod recovery;
 mod search;
 mod sections;
+mod versions;
 mod watcher;
 
 use error::AppError;
@@ -165,6 +166,22 @@ async fn backlinks(root: PathBuf, path: PathBuf) -> Result<Vec<search::FileMatch
     links::backlinks(&root, &path)
 }
 
+/// Keeps a local copy of the saved file; `force` skips the 5-minute interval.
+#[tauri::command]
+async fn snapshot_version(root: PathBuf, path: PathBuf, force: bool) -> Result<(), AppError> {
+    versions::snapshot(&root, &path, force)
+}
+
+#[tauri::command]
+async fn list_versions(root: PathBuf, path: PathBuf) -> Result<Vec<versions::Version>, AppError> {
+    versions::list(&root, &path)
+}
+
+#[tauri::command]
+async fn read_version(root: PathBuf, path: PathBuf, id: String) -> Result<String, AppError> {
+    versions::read(&root, &path, &id)
+}
+
 fn recovery_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     let dir = app.path().app_data_dir().map_err(|err| {
         eprintln!("app data dir: {err}");
@@ -232,6 +249,9 @@ pub fn run() {
             read_draft,
             delete_draft,
             watch_path,
+            snapshot_version,
+            list_versions,
+            read_version,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

@@ -22,6 +22,7 @@ import {
   removeSection,
   renameEntry,
   setOrder,
+  snapshotVersion,
   trashEntry,
   watchPath,
   writeMarkdown,
@@ -62,7 +63,9 @@ import {
   rememberProject,
 } from "./recent-projects";
 import { findMatches, setSearch, type SearchQuery } from "./search";
+import { closeHistory } from "@tiptap/pm/history";
 import { StatusBar } from "./StatusBar";
+import { Versions } from "./Versions";
 import { Welcome } from "./Welcome";
 import {
   toggleWritingMode,
@@ -147,6 +150,7 @@ function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   // The right side shows one panel at a time.
   const [panel, setPanel] = useState<
     "comments" | "outline" | "backlinks" | null
@@ -488,6 +492,11 @@ function App() {
     // Set first: the watcher reports this write while it is still in flight.
     diskText.current = content;
     await writeMarkdown(target, content);
+    // A failed copy never fails the save.
+    if (project !== null && within(target, project.root))
+      snapshotVersion(project.root, target, false).catch((err: unknown) =>
+        console.error("versions", err),
+      );
     savedMarkdown.current = content;
     saveFailed.current = false;
     dropRecovery();
@@ -513,6 +522,23 @@ function App() {
       console.error("recovery", err),
     );
     return false;
+  }
+
+  async function restoreVersion(content: string) {
+    if (commentRoot === null || path === null) return;
+    // Keeps the text on disk now as a version too, so restoring loses nothing.
+    await snapshotVersion(commentRoot, path, true);
+    // One step: Cmd+Z brings the current text back; dirty, so saving writes it.
+    editor
+      .chain()
+      .focus()
+      .command(({ tr }) => {
+        // Its own undo step, even right after typing or opening the file.
+        closeHistory(tr);
+        return true;
+      })
+      .setContent(fromMarkdownFile(content), { contentType: "markdown" })
+      .run();
   }
 
   function dropRecovery() {
@@ -706,6 +732,9 @@ function App() {
       label: "Selecionar próxima ocorrência",
       run: () => selectNextOccurrence(editor.view),
     },
+    ...(commentRoot !== null
+      ? [{ label: "Versões anteriores…", run: () => setVersionsOpen(true) }]
+      : []),
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
@@ -1026,6 +1055,18 @@ function App() {
       </div>
       {!showWelcome && (
         <StatusBar editor={editor} crumbs={crumbs} dirty={dirty} />
+      )}
+      {versionsOpen && commentRoot !== null && path !== null && (
+        <Versions
+          root={commentRoot}
+          path={path}
+          restore={restoreVersion}
+          run={run}
+          close={() => {
+            setVersionsOpen(false);
+            editor.view.focus();
+          }}
+        />
       )}
       {paletteOpen && (
         <Palette

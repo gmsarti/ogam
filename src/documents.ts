@@ -273,3 +273,31 @@ export function onDiskChange(
 ): Promise<UnlistenFn> {
   return listen<string[]>("disk-changed", (event) => handler(event.payload));
 }
+
+/** A local copy of a project file; `id` is its UTC time as `YYYYMMDD-HHMMSS`. */
+export interface Version {
+  id: string;
+  words: number;
+}
+
+/** Copies the saved file into `.ogam/versions/`, at most every 5 minutes unless `force`. */
+export async function snapshotVersion(
+  root: string,
+  path: string,
+  force: boolean,
+): Promise<void> {
+  await invoke("snapshot_version", { root, path, force });
+}
+
+/** Newest first. */
+export function listVersions(root: string, path: string): Promise<Version[]> {
+  return invoke<Version[]>("list_versions", { root, path });
+}
+
+export function readVersion(
+  root: string,
+  path: string,
+  id: string,
+): Promise<string> {
+  return invoke<string>("read_version", { root, path, id });
+}
