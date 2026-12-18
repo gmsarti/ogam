@@ -270,3 +270,18 @@ body {
   opacity: 0.45;
   text-decoration: none;
 }
+
+/* Writing modes (see writing-modes.ts): focus dims every block but the cursor's. */
+.ogam-editor.focus-mode > * {
+  opacity: 0.3;
+  transition: opacity 200ms ease;
+}
+
+.ogam-editor.focus-mode > .is-current {
+  opacity: 1;
+}
+
+/* Typewriter: room for the first and last lines to reach the middle of the screen. */
+.ogam-editor.typewriter {
+  padding-block: 40vh;
+}

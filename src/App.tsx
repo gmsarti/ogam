@@ -57,6 +57,11 @@ import { findMatches, setSearch, type SearchQuery } from "./search";
 import { StatusBar } from "./StatusBar";
 import { Welcome } from "./Welcome";
 import {
+  toggleWritingMode,
+  writingModes,
+  type WritingMode,
+} from "./writing-modes";
+import {
   editorExtensions,
   fromMarkdownFile,
   toMarkdownFile,
@@ -539,6 +544,16 @@ function App() {
     ...(commentRoot !== null
       ? [{ label: "Mostrar referências", run: () => setPanel("backlinks") }]
       : []),
+    ...(
+      [
+        ["focus", "modo foco"],
+        ["typewriter", "modo máquina de escrever"],
+        ["typography", "tipografia automática"],
+      ] as [WritingMode, string][]
+    ).map(([mode, name]) => ({
+      label: `${writingModes(editor.state)[mode] ? "Desativar" : "Ativar"} ${name}`,
+      run: () => toggleWritingMode(editor.view, mode),
+    })),
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),

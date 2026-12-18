@@ -10,6 +10,7 @@ import { MermaidDiagrams } from "./mermaid";
 import { SearchHighlights } from "./search";
 import { tableExtensions } from "./tables";
 import { unescapeWikiLinks, WikiLinks } from "./wiki-links";
+import { WritingModesExtension } from "./writing-modes";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
 const MarkdownLinkInput = Extension.create({
@@ -50,6 +51,7 @@ export const editorExtensions = [
   ...tableExtensions,
   MermaidDiagrams,
   WikiLinks,
+  WritingModesExtension,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 
