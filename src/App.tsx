@@ -8,20 +8,26 @@ import {
   createDailyNote,
   createFile,
   createFolder,
+  deleteRecovery,
   duplicateFile,
   listProject,
   moveEntry,
+  onDiskChange,
   pickFolder,
   pickMarkdownFile,
   pickSavePath,
   readMarkdown,
+  readRecovery,
   readSections,
   removeSection,
   renameEntry,
   setOrder,
   trashEntry,
+  watchPath,
   writeMarkdown,
+  writeRecovery,
   type ProjectEntry,
+  type Recovery,
   type Section,
 } from "./documents";
 import { Backlinks } from "./Backlinks";
@@ -161,6 +167,11 @@ function App() {
   const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
   const savedMarkdown = useRef("\n");
+  // The open file's text as last read or written, so our own writes are not "changed outside".
+  const diskText = useRef<string | null>(null);
+  // An autosave error is shown once, not on every pause in typing.
+  const saveFailed = useRef(false);
+  const hasRecovery = useRef(false);
   const editor = useEditor({
     extensions: editorExtensions,
     content: "",
@@ -186,11 +197,14 @@ function App() {
   });
 
   async function confirmDiscard(): Promise<boolean> {
-    if (!dirty) return true;
-    return ask("Há alterações não salvas. Descartar?", {
+    if (!dirty || (path !== null && (await autosave()))) return true;
+    const discard = await ask("Há alterações não salvas. Descartar?", {
       title: "Ogam",
       kind: "warning",
     });
+    // A discarded text must not come back as a recovery draft on the next start.
+    if (discard) dropRecovery();
+    return discard;
   }
 
   async function openFile() {
@@ -258,6 +272,8 @@ function App() {
       emitUpdate: false,
     });
     savedMarkdown.current = toMarkdownFile(editor);
+    diskText.current = content;
+    dropRecovery();
     setPath(picked);
     setDirty(false);
     setDraft(null);
@@ -269,6 +285,8 @@ function App() {
   function clearEditor() {
     editor.commands.clearContent(false);
     savedMarkdown.current = toMarkdownFile(editor);
+    diskText.current = null;
+    dropRecovery();
     setPath(null);
     setDirty(false);
     setDraft(null);
@@ -310,6 +328,7 @@ function App() {
     dailyNote: (folder) => void run(() => openDailyNote(folder)),
     reveal: (target) => void run(() => revealItemInDir(target)),
     closeProject: () => {
+      void autosave();
       setProject(null);
       setProjectSearch(null);
       setPastStart(false);
@@ -450,12 +469,114 @@ function App() {
         : path;
     if (target === null) return;
     const content = toMarkdownFile(editor);
-    await writeMarkdown(target, content);
-    savedMarkdown.current = content;
+    await writeFile(target, content);
     setPath(target);
     // Edits typed while the write was in flight keep the document dirty.
     setDirty(toMarkdownFile(editor) !== content);
     if (project !== null) await openProject(project.root);
+  }
+
+  // Shared by Cmd+S and autosave: same serialization, same atomic write.
+  async function writeFile(target: string, content: string) {
+    // Set first: the watcher reports this write while it is still in flight.
+    diskText.current = content;
+    await writeMarkdown(target, content);
+    savedMarkdown.current = content;
+    saveFailed.current = false;
+    dropRecovery();
+  }
+
+  /** Saves a titled document, or else keeps its text as a recovery draft; true when nothing is left unsaved. */
+  async function autosave(): Promise<boolean> {
+    const content = toMarkdownFile(editor);
+    if (content === savedMarkdown.current) return true;
+    if (path !== null) {
+      try {
+        await writeFile(path, content);
+        setDirty(toMarkdownFile(editor) !== content);
+        return true;
+      } catch (err) {
+        if (!saveFailed.current)
+          await message(String(err), { title: "Ogam", kind: "error" });
+        saveFailed.current = true;
+      }
+    }
+    hasRecovery.current = true;
+    await writeRecovery(path, content).catch((err: unknown) =>
+      console.error("recovery", err),
+    );
+    return false;
+  }
+
+  function dropRecovery() {
+    if (!hasRecovery.current) return;
+    hasRecovery.current = false;
+    deleteRecovery().catch((err: unknown) => console.error("recovery", err));
+  }
+
+  /** Refreshes the tree and the open file after changes made outside the app. */
+  async function diskChanged(paths: string[]) {
+    if (project !== null) await openProject(project.root);
+    if (path === null || !paths.includes(path)) return;
+    let content: string;
+    try {
+      content = await readMarkdown(path);
+    } catch {
+      // shortcut: any read error counts as removed or renamed, upgrade when errors carry a code
+      // Untitled, so autosave keeps a draft instead of recreating the old file.
+      savedMarkdown.current = "";
+      diskText.current = null;
+      setPath(null);
+      setDirty(true);
+      await message("O arquivo foi removido ou renomeado fora do Ogam.", {
+        title: "Ogam",
+        kind: "warning",
+      });
+      return;
+    }
+    if (content === diskText.current) return;
+    diskText.current = content;
+    const edited = toMarkdownFile(editor) !== savedMarkdown.current;
+    // Keeping the edits means the next save overwrites the outside change.
+    if (
+      edited &&
+      !(await ask(
+        "Este arquivo mudou fora do Ogam. Recarregar e perder suas alterações?",
+        {
+          title: "Ogam",
+          kind: "warning",
+          okLabel: "Recarregar",
+          cancelLabel: "Manter as minhas",
+        },
+      ))
+    )
+      return;
+    await load(path);
+  }
+
+  async function offerRecovery(found: Recovery | null) {
+    if (found === null) return;
+    hasRecovery.current = true;
+    const when = new Date(found.saved).toLocaleString("pt-BR");
+    const recover = await ask(
+      `Encontramos um texto não salvo de ${when}. Recuperar?`,
+      { title: "Ogam", okLabel: "Recuperar", cancelLabel: "Descartar" },
+    );
+    if (!recover) {
+      dropRecovery();
+      return;
+    }
+    editor.commands.setContent(fromMarkdownFile(found.content), {
+      contentType: "markdown",
+      emitUpdate: false,
+    });
+    // Matches no text: dirty until saved, to its original path if it had one.
+    savedMarkdown.current = "";
+    diskText.current = null;
+    setPath(found.path);
+    setDirty(true);
+    setDraft(null);
+    setPastStart(true);
   }
 
   async function run(action: () => Promise<void>) {
@@ -598,6 +719,45 @@ function App() {
       if (!(await confirmDiscard())) event.preventDefault();
     },
   );
+
+  const onIdle = useEffectEvent(() => void autosave());
+  const onDiskChanged = useEffectEvent(
+    (paths: string[]) => void run(() => diskChanged(paths)),
+  );
+  const onRecovery = useEffectEvent(
+    (found: Recovery | null) => void run(() => offerRecovery(found)),
+  );
+
+  // Autosave ~1 s after the last edit and when the window loses focus.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => onIdle(), 1000);
+    };
+    const onBlur = () => onIdle();
+    editor.on("update", schedule);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      clearTimeout(timer);
+      editor.off("update", schedule);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [editor]);
+
+  const watched = project?.root ?? path;
+  useEffect(() => {
+    // Replaces the previous watch; nothing is lost if it fails, changes just go unnoticed.
+    watchPath(watched).catch((err: unknown) => console.error("watch", err));
+  }, [watched]);
+
+  useEffect(() => {
+    readRecovery().then(onRecovery, (err: unknown) =>
+      console.error("recovery", err),
+    );
+    const unlisten = onDiskChange((paths) => onDiskChanged(paths));
+    return () => void unlisten.then((stop) => stop());
+  }, []);
 
   useEffect(() => {
     const last = localStorage.getItem(LAST_PROJECT);
