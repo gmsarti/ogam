@@ -21,28 +21,42 @@ const viewStates = new WeakMap<EditorView, ViewState>();
 let loaded: Promise<typeof import("mermaid").default> | null = null;
 function loadMermaid() {
   // Loaded on first use only, so the startup bundle stays small.
-  loaded ??= import("mermaid").then(({ default: mermaid }) => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      theme: "dark",
-      themeVariables: {
-        background: "#121316",
-        primaryColor: "#16171c",
-        primaryBorderColor: "#6366f1",
-        primaryTextColor: "#e4e4e9",
-        lineColor: "#8b8d98",
-        fontFamily: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
-      },
-    });
-    return mermaid;
-  });
+  loaded ??= import("mermaid").then(({ default: mermaid }) => mermaid);
   return loaded;
+}
+
+/** Colours of the app's theme (the tokens in index.css), read at each render. */
+function initialize(mermaid: typeof import("mermaid").default) {
+  const light = document.documentElement.dataset.theme === "light";
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: light ? "default" : "dark",
+    themeVariables: light
+      ? {
+          background: "#faf8f3",
+          primaryColor: "#f2eee6",
+          primaryBorderColor: "#4f46e5",
+          primaryTextColor: "#24221e",
+          lineColor: "#77726a",
+          fontFamily: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
+        }
+      : {
+          background: "#121316",
+          primaryColor: "#16171c",
+          primaryBorderColor: "#6366f1",
+          primaryTextColor: "#e4e4e9",
+          lineColor: "#8b8d98",
+          fontFamily: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
+        },
+  });
 }
 
 async function render(container: HTMLElement, code: string): Promise<void> {
   try {
     const mermaid = await loadMermaid();
+    // shortcut: diagrams already drawn keep the old theme until edited or the file is reopened
+    initialize(mermaid);
     const { svg } = await mermaid.render(`ogam-mermaid-${nextId++}`, code);
     container.classList.remove("is-error");
     container.innerHTML = svg;

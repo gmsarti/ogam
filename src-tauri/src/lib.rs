@@ -8,6 +8,7 @@ mod projects;
 mod recovery;
 mod search;
 mod sections;
+mod settings;
 mod versions;
 
 mod tags;
@@ -212,6 +213,23 @@ async fn delete_draft(app: AppHandle) -> Result<(), AppError> {
     recovery::delete(&recovery_dir(&app)?)
 }
 
+fn settings_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    app.path().app_config_dir().map_err(|err| {
+        eprintln!("app config dir: {err}");
+        AppError::Io
+    })
+}
+
+#[tauri::command]
+async fn read_settings(app: AppHandle) -> Result<Option<settings::Settings>, AppError> {
+    Ok(settings::read(&settings_dir(&app)?))
+}
+
+#[tauri::command]
+async fn write_settings(app: AppHandle, settings: settings::Settings) -> Result<(), AppError> {
+    settings::write(&settings_dir(&app)?, &settings)
+}
+
 /// Watches the open project folder or file; no path stops watching.
 #[tauri::command]
 async fn watch_path(
@@ -260,6 +278,8 @@ pub fn run() {
             snapshot_version,
             list_versions,
             read_version,
+            read_settings,
+            write_settings,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

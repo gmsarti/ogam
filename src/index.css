@@ -11,6 +11,16 @@
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Light theme (Configurações): the same tokens on warm paper; see docs/design-system.md. */
+:root[data-theme="light"] {
+  --color-canvas: #faf8f3;
+  --color-surface: #f2eee6;
+  --color-line: #e2ddd1;
+  --color-accent: #4f46e5;
+  --color-ink: #24221e;
+  --color-muted: #77726a;
+}
+
 body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -19,7 +29,9 @@ body {
 .ogam-editor {
   min-height: 60vh;
   outline: none;
-  font-size: 15px;
+  /* Set from Configurações (see settings.ts); the UI chrome keeps Inter. */
+  font-family: var(--editor-font, var(--font-sans));
+  font-size: var(--editor-size, 15px);
   line-height: 1.75;
 }
 
@@ -195,6 +207,10 @@ body {
 .ogam-search-current {
   background: rgb(234 179 8 / 0.6);
   color: var(--color-canvas);
+}
+
+[data-theme="light"] .ogam-search-current {
+  color: var(--color-ink);
 }
 
 /* Extra Cmd+D ranges (see multicursor.ts), drawn like the native selection and caret. */

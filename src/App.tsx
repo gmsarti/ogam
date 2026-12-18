@@ -69,12 +69,9 @@ import { closeHistory } from "@tiptap/pm/history";
 import { StatusBar } from "./StatusBar";
 import { Versions } from "./Versions";
 import { GoalPrompt } from "./GoalPrompt";
-import {
-  dailyGoal,
-  documentGoal,
-  setDailyGoal,
-  setDocumentGoal,
-} from "./goals";
+import { documentGoal, setDocumentGoal } from "./goals";
+import { SettingsDialog } from "./SettingsDialog";
+import { updateSettings, useSettings } from "./settings";
 import { Welcome } from "./Welcome";
 import {
   toggleWritingMode,
@@ -108,7 +105,6 @@ function fileName(path: string | null): string {
 
 // The project open at quit, reopened on start; the full list is in recent-projects.ts.
 const LAST_PROJECT = "ogam.lastProject";
-const AUTOSAVE_PREF = "ogam.prefs.autosave";
 // Like Obsidian: a short pause after typing; a crash loses at most this much.
 const AUTOSAVE_DELAY = 2000;
 
@@ -192,11 +188,8 @@ function App() {
   // An autosave error is shown once, not on every pause in typing.
   const saveFailed = useRef(false);
   const hasRecovery = useRef(false);
-  // shortcut: kept in localStorage, moves to the settings file with 2.22
-  const [autosaveOn, setAutosaveOn] = useState(
-    () => localStorage.getItem(AUTOSAVE_PREF) !== "false",
-  );
-  const [daily, setDaily] = useState(dailyGoal);
+  const { autosave: autosaveOn, dailyGoal: daily } = useSettings();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [goalPrompt, setGoalPrompt] = useState<"document" | "daily" | null>(
     null,
   );
@@ -649,6 +642,10 @@ function App() {
       event.preventDefault();
       openFind(event.altKey);
     }
+    if (event.code === "Comma") {
+      event.preventDefault();
+      setSettingsOpen(true);
+    }
     if (event.code === "KeyF" && event.shiftKey) {
       event.preventDefault();
       openProjectSearch();
@@ -741,10 +738,7 @@ function App() {
       label: autosaveOn
         ? "Desativar salvamento automático"
         : "Ativar salvamento automático",
-      run: () => {
-        localStorage.setItem(AUTOSAVE_PREF, String(!autosaveOn));
-        setAutosaveOn(!autosaveOn);
-      },
+      run: () => updateSettings({ autosave: !autosaveOn }),
     },
     {
       label: "Selecionar próxima ocorrência",
@@ -761,6 +755,7 @@ function App() {
     ...(project !== null && project.tags.length > 0
       ? [{ label: "Filtrar por tag…", run: () => setTagPicker(true) }]
       : []),
+    { label: "Configurações…", run: () => setSettingsOpen(true) },
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
@@ -1116,6 +1111,15 @@ function App() {
           }}
         />
       )}
+      {settingsOpen && (
+        <SettingsDialog
+          editor={editor}
+          close={() => {
+            setSettingsOpen(false);
+            editor.view.focus();
+          }}
+        />
+      )}
       {goalPrompt !== null && (
         <GoalPrompt
           label={
@@ -1128,10 +1132,8 @@ function App() {
           }
           done={(goal) => {
             setGoalPrompt(null);
-            if (goal !== null && goalPrompt === "daily") {
-              setDailyGoal(goal);
-              setDaily(goal);
-            }
+            if (goal !== null && goalPrompt === "daily")
+              updateSettings({ dailyGoal: goal });
             if (goal !== null && goalPrompt === "document")
               editor.view.dispatch(setDocumentGoal(editor.state, goal));
             editor.view.focus();

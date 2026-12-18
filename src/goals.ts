@@ -3,8 +3,6 @@ import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { useEffect, useState } from "react";
 
-// shortcut: kept in localStorage, moves to the settings file with 2.22
-const DAILY_GOAL = "ogam.prefs.dailyGoal";
 const TODAY = "ogam.goals.today";
 const META = /^meta:[ \t]*(\d+)[ \t]*$/m;
 
@@ -63,15 +61,6 @@ export function setDocumentGoal(state: EditorState, goal: number): Transaction {
     1 + block.content.size,
     Fragment.from(schema.text(text)),
   );
-}
-
-export function dailyGoal(): number {
-  return Number(localStorage.getItem(DAILY_GOAL)) || 0;
-}
-
-export function setDailyGoal(goal: number) {
-  if (goal > 0) localStorage.setItem(DAILY_GOAL, String(goal));
-  else localStorage.removeItem(DAILY_GOAL);
 }
 
 function localDate(now: Date): string {
