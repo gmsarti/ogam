@@ -10,14 +10,15 @@ import {
   MoreIcon,
   PlusIcon,
 } from "./icons";
+import { KIND_LABELS } from "./kinds";
 import { reorder, sortByOrder } from "./order";
 
 const SECTION_KINDS: Record<SectionKind, { label: string; folder: string }> = {
-  diario: { label: "Diário", folder: "diario" },
-  livro: { label: "Livro", folder: "livro" },
-  verbete: { label: "Verbete", folder: "verbetes" },
-  projeto: { label: "Projeto", folder: "projetos" },
-  fichamento: { label: "Fichamento", folder: "fichamentos" },
+  diario: { label: KIND_LABELS.diario, folder: "diario" },
+  livro: { label: KIND_LABELS.livro, folder: "livro" },
+  verbete: { label: KIND_LABELS.verbete, folder: "verbetes" },
+  projeto: { label: KIND_LABELS.projeto, folder: "projetos" },
+  fichamento: { label: KIND_LABELS.fichamento, folder: "fichamentos" },
 };
 
 export interface SidebarActions {
@@ -449,7 +450,7 @@ export function Sidebar({
                       <span className="truncate">{entry.name}</span>
                       {section !== undefined && (
                         <span className="rounded bg-line px-1 text-[11px] text-muted">
-                          {SECTION_KINDS[section.kind].label}
+                          {KIND_LABELS[section.kind]}
                         </span>
                       )}
                       {section?.kind === "diario" && (
