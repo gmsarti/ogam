@@ -31,6 +31,7 @@ export interface SidebarActions {
   duplicate: (path: string) => void;
   trash: (entry: ProjectEntry) => void;
   reveal: (path: string) => void;
+  viewImage: (path: string) => void;
   setSection: (section: Section) => void;
   removeSection: (folder: string) => void;
   dailyNote: (folder: string) => void;
@@ -404,8 +405,7 @@ export function Sidebar({
               <li key={entry.path} className="group flex items-center">
                 <button
                   type="button"
-                  title="Mostrar no Finder"
-                  onClick={() => actions.reveal(entry.path)}
+                  onClick={() => actions.viewImage(entry.path)}
                   onContextMenu={menu}
                   className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-muted hover:bg-line"
                 >

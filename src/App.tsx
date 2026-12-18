@@ -74,6 +74,7 @@ import { findMatches, setSearch, type SearchQuery } from "./search";
 import { closeHistory } from "@tiptap/pm/history";
 import { StatusBar } from "./StatusBar";
 import { Versions } from "./Versions";
+import { ImageViewer } from "./ImageViewer";
 import { GoalPrompt } from "./GoalPrompt";
 import { documentGoal, setDocumentGoal } from "./goals";
 import { SettingsDialog } from "./SettingsDialog";
@@ -172,6 +173,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [viewedImage, setViewedImage] = useState<string | null>(null);
   const [tagPicker, setTagPicker] = useState(false);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [bookExport, setBookExport] = useState(false);
@@ -364,6 +366,7 @@ function App() {
     open: (picked) => void run(() => openFromSidebar(picked)),
     dailyNote: (folder) => void run(() => openDailyNote(folder)),
     reveal: (target) => void run(() => revealItemInDir(target)),
+    viewImage: (target) => setViewedImage(target),
     closeProject: () => {
       void autosave();
       setProject(null);
@@ -1150,6 +1153,14 @@ function App() {
           crumbs={crumbs}
           dirty={dirty}
           dailyGoal={daily}
+        />
+      )}
+      {viewedImage !== null && project !== null && (
+        <ImageViewer
+          root={project.root}
+          path={viewedImage}
+          reveal={(target) => void run(() => revealItemInDir(target))}
+          close={() => setViewedImage(null)}
         />
       )}
       {versionsOpen && commentRoot !== null && path !== null && (

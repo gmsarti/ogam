@@ -45,6 +45,7 @@ vi.mock("./documents", () => ({
   searchProject: vi.fn(),
   replaceInProject: vi.fn(),
   readAsset: vi.fn(),
+  readImage: vi.fn(),
   saveAsset: vi.fn(),
   backlinks: vi.fn(),
   readRecovery: vi.fn(() => Promise.resolve(null)),
@@ -1684,8 +1685,14 @@ test("a change reported for a file left meanwhile does not replace the new one",
     ]);
 });
 
-test("images show in the sidebar and reveal in Finder instead of opening", async () => {
+test("images in the sidebar open in a viewer, not in the editor", async () => {
   const user = userEvent.setup();
+  // jsdom has no blob URLs.
+  Object.assign(URL, {
+    createObjectURL: vi.fn(() => "blob:foto"),
+    revokeObjectURL: vi.fn(),
+  });
+  docs.readImage.mockResolvedValue(new ArrayBuffer(4));
   docs.pickFolder.mockResolvedValue("/livro");
   docs.listProject.mockResolvedValue([
     ...projectTree,
@@ -1696,6 +1703,17 @@ test("images show in the sidebar and reveal in Finder instead of opening", async
   const sidebar = await screen.findByRole("navigation", { name: "Projeto" });
 
   await user.click(within(sidebar).getByRole("button", { name: "foto.png" }));
-  expect(vi.mocked(revealItemInDir)).toHaveBeenCalledWith("/livro/foto.png");
+  const viewer = await screen.findByRole("dialog", { name: "foto.png" });
+  expect(docs.readImage).toHaveBeenCalledWith("/livro", "/livro/foto.png");
+  expect(
+    await within(viewer).findByRole("img", { name: "foto.png" }),
+  ).toBeTruthy();
   expect(docs.readMarkdown).not.toHaveBeenCalled();
+
+  await user.click(
+    within(viewer).getByRole("button", { name: "Mostrar no Finder" }),
+  );
+  expect(vi.mocked(revealItemInDir)).toHaveBeenCalledWith("/livro/foto.png");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "foto.png" })).toBeNull();
 });
