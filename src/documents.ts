@@ -202,3 +202,28 @@ export function replaceInProject(
     file,
   });
 }
+
+/** Saves an image in `assets/` for `file`; returns the path to write in it, relative to `file`. */
+export function saveAsset(
+  root: string | null,
+  file: string,
+  name: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  // shortcut: bytes travel as a JSON number array (~4x their size); switch to a raw IPC body if big images feel slow
+  return invoke<string>("save_asset", {
+    root,
+    file,
+    name,
+    bytes: Array.from(bytes),
+  });
+}
+
+/** The bytes of the image at `src`, relative to `file`. */
+export function readAsset(
+  root: string | null,
+  file: string,
+  src: string,
+): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("read_asset", { root, file, src });
+}

@@ -40,6 +40,8 @@ vi.mock("./documents", () => ({
   writeMarkdown: vi.fn(),
   searchProject: vi.fn(),
   replaceInProject: vi.fn(),
+  readAsset: vi.fn(),
+  saveAsset: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),

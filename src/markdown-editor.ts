@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { CommentHighlights } from "./comments";
 import { docForSave, LinkReveal } from "./link-reveal";
 import { HeadingFolds } from "./folds";
+import { Images } from "./images";
 import { SearchHighlights } from "./search";
 import { tableExtensions } from "./tables";
 
@@ -38,6 +39,7 @@ export const editorExtensions = [
     link: { openOnClick: false, autolink: true },
   }),
   Markdown,
+  Images,
   MarkdownLinkInput,
   LinkReveal,
   CommentHighlights,

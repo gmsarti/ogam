@@ -1,3 +1,4 @@
+mod assets;
 mod comments;
 mod documents;
 mod error;
@@ -134,6 +135,27 @@ async fn replace_in_project(
     search::replace(&root, &query, &replacement, file.as_deref())
 }
 
+/// Saves an image in the project's `assets/` (or next to `file`); returns its path relative to `file`.
+#[tauri::command]
+async fn save_asset(
+    root: Option<PathBuf>,
+    file: PathBuf,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<String, AppError> {
+    assets::save(root.as_deref(), &file, &name, &bytes)
+}
+
+/// Raw image bytes for `src` (relative to `file`), shown in the editor as a blob URL.
+#[tauri::command]
+async fn read_asset(
+    root: Option<PathBuf>,
+    file: PathBuf,
+    src: String,
+) -> Result<tauri::ipc::Response, AppError> {
+    assets::read(root.as_deref(), &file, &src).map(tauri::ipc::Response::new)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
@@ -160,6 +182,8 @@ pub fn run() {
             delete_comment,
             search_project,
             replace_in_project,
+            save_asset,
+            read_asset,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

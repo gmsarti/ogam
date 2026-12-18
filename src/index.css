@@ -208,3 +208,22 @@ body {
 .ogam-folded {
   display: none;
 }
+
+/* Images (see images.ts); a missing one shows its path. */
+.ogam-editor .ogam-image img {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.ogam-editor .ogam-image.ProseMirror-selectednode img {
+  outline: 2px solid var(--color-accent);
+}
+
+.ogam-editor .ogam-image-missing {
+  border: 1px dashed var(--color-line);
+  border-radius: 4px;
+  padding: 0.1em 0.4em;
+  color: var(--color-muted);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.8em;
+}

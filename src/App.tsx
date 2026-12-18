@@ -30,6 +30,7 @@ import { setAppMenu } from "./context-menu";
 import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
 import { foldAll } from "./folds";
+import { setImageContext } from "./images";
 import { FileIcon, Logo, MarginIcon, OutlineIcon, SidebarIcon } from "./icons";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
@@ -226,6 +227,11 @@ function App() {
 
   async function load(picked: string) {
     const content = await readMarkdown(picked);
+    // Before the content, so its images resolve from the new file.
+    setImageContext(
+      project !== null && within(picked, project.root) ? project.root : null,
+      picked,
+    );
     editor.commands.setContent(fromMarkdownFile(content), {
       contentType: "markdown",
       emitUpdate: false,
@@ -334,6 +340,9 @@ function App() {
   // Comments live in the project's .ogam/, so only files inside an open project have them.
   const commentRoot =
     project !== null && within(path, project.root) ? project.root : null;
+
+  // Save as, rename and move change where new images go.
+  useEffect(() => setImageContext(commentRoot, path), [commentRoot, path]);
 
   const showSidebar = project !== null && sidebarOpen;
   const showWelcome = project === null && path === null && !pastStart;
