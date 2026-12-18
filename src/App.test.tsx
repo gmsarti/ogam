@@ -38,6 +38,8 @@ vi.mock("./documents", () => ({
   pickFolder: vi.fn(),
   pickMarkdownFile: vi.fn(),
   pickSavePath: vi.fn(),
+  pickExportPath: vi.fn(),
+  writeExport: vi.fn(),
   readMarkdown: vi.fn(),
   writeMarkdown: vi.fn(),
   searchProject: vi.fn(),
@@ -1588,4 +1590,64 @@ test("Cmd+, opens the settings; changes apply at once and Esc closes", async () 
     (screen.getByRole("switch", { name: "Modo foco" }) as HTMLInputElement)
       .checked,
   ).toBe(false);
+});
+
+test("export commands show for an open document, and the whole Livro only inside one", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.pickExportPath.mockResolvedValue("/saida/capitulos.html");
+  const commands = async (query: string) => {
+    await user.keyboard("{Meta>}p{/Meta}");
+    await user.type(
+      screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+      query,
+    );
+    const results = screen.queryByRole("listbox", { name: "Resultados" });
+    const shown =
+      results === null
+        ? []
+        : within(results)
+            .queryAllByRole("option")
+            .map((option) => option.textContent);
+    await user.keyboard("{Escape}");
+    return shown;
+  };
+  const sidebar = await openTestProject();
+  expect(await commands("exportar")).toEqual([]);
+
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByRole("heading", { name: "Um" });
+  expect(await commands("exportar")).toEqual([
+    "Exportar como HTML…",
+    "Exportar como PDF…",
+    "Exportar como DOCX…",
+  ]);
+
+  docs.readSections.mockResolvedValue([{ folder: "capitulos", kind: "livro" }]);
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
+  await waitFor(() => expect(docs.readSections).toHaveBeenCalledTimes(2));
+  expect(await commands("livro inteiro")).toEqual([
+    "Exportar o Livro inteiro…",
+  ]);
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    "livro inteiro{Enter}",
+  );
+  await user.type(
+    screen.getByRole("combobox", { name: "Exportar o Livro como" }),
+    "html{Enter}",
+  );
+  await waitFor(() =>
+    expect(docs.writeExport).toHaveBeenCalledWith(
+      "/saida/capitulos.html",
+      expect.anything(),
+    ),
+  );
+  expect(docs.pickExportPath).toHaveBeenCalledWith(
+    "/livro/capitulos.html",
+    "html",
+  );
 });

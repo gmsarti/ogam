@@ -156,6 +156,15 @@ export const MermaidDiagrams = Extension.create({
   },
 });
 
+/** The diagram as SVG on a light background, for export; rejects when the code has errors. */
+export async function diagramSvg(code: string): Promise<string> {
+  const mermaid = await loadMermaid();
+  // The directive overrides the editor's dark theme for this diagram only.
+  const light = `%%{init: {"theme": "neutral", "themeVariables": {"background": "#ffffff", "primaryColor": "#f4f4f5", "primaryTextColor": "#1f2937", "lineColor": "#52525b"}}}%%\n`;
+  const { svg } = await mermaid.render(`ogam-export-${nextId++}`, light + code);
+  return svg;
+}
+
 /** Inserts a small mermaid block where the cursor is. */
 export function insertDiagram(editor: Editor): void {
   editor
