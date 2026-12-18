@@ -45,7 +45,7 @@ export function ImageViewer({ root, path, reveal, close }: ImageViewerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}
@@ -60,7 +60,7 @@ export function ImageViewer({ root, path, reveal, close }: ImageViewerProps) {
           event.preventDefault();
           close();
         }}
-        className="flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-lg border border-line bg-surface text-sm shadow-2xl outline-none"
+        className="flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-lg border border-line-strong bg-elevated text-sm shadow-elevated outline-none"
       >
         <div className="flex items-center gap-3 border-b border-line px-4 py-2">
           <h2 className="min-w-0 flex-1 truncate font-medium">{name}</h2>

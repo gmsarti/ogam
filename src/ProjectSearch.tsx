@@ -269,7 +269,7 @@ export function ProjectSearch({
                         </span>
                         <span className="line-clamp-2 break-all">
                           {match.before}
-                          <mark className="rounded-sm bg-accent/30 text-ink">
+                          <mark className="rounded-sm bg-search text-ink">
                             {match.text}
                           </mark>
                           {match.after}

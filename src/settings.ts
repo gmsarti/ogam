@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: 0,
   theme: "dark",
   font: "sans",
-  textSize: 15,
+  textSize: 17,
 };
 
 const isBoolean = (v: unknown) => typeof v === "boolean";

@@ -97,7 +97,7 @@ export function Palette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-scrim pt-[15vh] backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}
@@ -105,7 +105,7 @@ export function Palette({
       <div
         role="dialog"
         aria-label="Paleta"
-        className="w-full max-w-xl overflow-hidden rounded-lg border border-line bg-surface text-sm shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-lg border border-line-strong bg-elevated text-sm shadow-elevated"
       >
         <input
           autoFocus
