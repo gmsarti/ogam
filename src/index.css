@@ -254,3 +254,19 @@ body {
   font-size: 0.85em;
   white-space: pre-wrap;
 }
+
+/* [[links]] (see wiki-links.ts): literal text styled as a link, the file is unchanged. */
+.ogam-wikilink {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.ogam-wikilink-missing {
+  color: var(--color-muted);
+  text-decoration-style: dashed;
+}
+
+.ogam-wikilink-bracket {
+  opacity: 0.45;
+  text-decoration: none;
+}

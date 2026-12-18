@@ -23,16 +23,16 @@ pub struct Query {
 /// One occurrence: its 1-based line and the line split around the match.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Match {
-    line: usize,
-    before: String,
-    text: String,
-    after: String,
+    pub(crate) line: usize,
+    pub(crate) before: String,
+    pub(crate) text: String,
+    pub(crate) after: String,
 }
 
 #[derive(Debug, Serialize)]
 pub struct FileMatches {
-    path: PathBuf,
-    matches: Vec<Match>,
+    pub(crate) path: PathBuf,
+    pub(crate) matches: Vec<Match>,
 }
 
 #[derive(Debug, Serialize)]
@@ -77,7 +77,7 @@ fn find(text: &[char], query: &Query) -> Vec<(usize, usize)> {
     found
 }
 
-fn snippet(line: &[char], number: usize, from: usize, to: usize) -> Match {
+pub(crate) fn snippet(line: &[char], number: usize, from: usize, to: usize) -> Match {
     let start = from.saturating_sub(BEFORE);
     let mut before: String = line[start..from].iter().collect();
     before = before.trim_start().to_owned();
@@ -98,7 +98,7 @@ fn snippet(line: &[char], number: usize, from: usize, to: usize) -> Match {
 }
 
 /// The project's `.md` files in tree order (hidden folders and `.ogam/` skipped).
-fn markdown_files(root: &Path) -> Result<Vec<PathBuf>, AppError> {
+pub(crate) fn markdown_files(root: &Path) -> Result<Vec<PathBuf>, AppError> {
     fn walk(entries: Vec<Entry>, out: &mut Vec<PathBuf>) {
         for entry in entries {
             match entry {

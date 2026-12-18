@@ -42,6 +42,7 @@ vi.mock("./documents", () => ({
   replaceInProject: vi.fn(),
   readAsset: vi.fn(),
   saveAsset: vi.fn(),
+  backlinks: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
@@ -1000,4 +1001,97 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
     ),
   );
   expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test("Cmd+click on a [[link]] opens its file or offers to create it", async () => {
+  docs.createFile.mockResolvedValue("/livro/capitulos/Novo.md");
+  vi.mocked(ask).mockResolvedValue(true);
+  await openProjectFile("Ver [[Ideias]] e [[Novo|outro]].\n");
+  const missing = document.querySelector('[data-wikilink="Novo"]');
+  expect(missing?.classList.contains("ogam-wikilink-missing")).toBe(true);
+
+  fireEvent.mouseDown(
+    document.querySelector('[data-wikilink="Ideias"]') as HTMLElement,
+    { metaKey: true },
+  );
+  await waitFor(() =>
+    expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
+  );
+
+  // From ideias.md now: the new file goes next to it, at the root.
+  docs.createFile.mockResolvedValue("/livro/Novo.md");
+  fireEvent.mouseDown(
+    document.querySelector('[data-wikilink="Novo"]') as HTMLElement,
+    { metaKey: true },
+  );
+  await waitFor(() =>
+    expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/Novo.md"),
+  );
+  expect(ask).toHaveBeenCalledWith("Criar Novo.md?", {
+    title: "Ogam",
+    okLabel: "Criar",
+  });
+  expect(docs.createFile).toHaveBeenCalledWith("/livro", "/livro", "Novo");
+});
+
+test("typing [[ suggests project files to link", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("");
+  act(() => {
+    editor.commands.insertContent("Ver [[id");
+  });
+  const list = screen.getByRole("listbox", { name: "Links para arquivos" });
+  expect(within(list).getAllByRole("option")[0].textContent).toBe("ideias");
+
+  fireEvent.keyDown(editor.view.dom, { key: "Enter" });
+  expect(editor.getText()).toBe("Ver [[ideias]]");
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  act(() => {
+    editor.commands.insertContent(" [[");
+  });
+  fireEvent.keyDown(editor.view.dom, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  act(() => {
+    editor.commands.insertContent(" e [[u");
+  });
+  await user.click(screen.getByRole("option", { name: /^um/ }));
+  expect(editor.getText()).toBe("Ver [[ideias]] [[ e [[um]]");
+});
+
+test("the references panel lists files linking here and opens them", async () => {
+  const user = userEvent.setup();
+  docs.backlinks.mockResolvedValue([
+    {
+      path: "/livro/ideias.md",
+      matches: [{ line: 2, before: "ver ", text: "[[um]]", after: " já" }],
+    },
+  ]);
+  await openProjectFile("# Um\n");
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("Mostrar referências{Enter}");
+  const panel = screen.getByRole("complementary", { name: "Referências" });
+  expect(docs.backlinks).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+  );
+  expect(await within(panel).findByText("ideias")).toBeTruthy();
+
+  // Saving reloads the project (a new tree, as from Rust), which recomputes the list.
+  docs.listProject.mockImplementation(() => Promise.resolve([...projectTree]));
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() => expect(docs.backlinks).toHaveBeenCalledTimes(2));
+
+  await user.click(
+    within(panel).getByRole("button", { name: "ver [[um]] já" }),
+  );
+  await waitFor(() =>
+    expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
+  );
+  await user.click(screen.getByRole("button", { name: "Ocultar referências" }));
+  expect(
+    screen.queryByRole("complementary", { name: "Referências" }),
+  ).toBeNull();
 });

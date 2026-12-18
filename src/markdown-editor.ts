@@ -9,6 +9,7 @@ import { Images } from "./images";
 import { MermaidDiagrams } from "./mermaid";
 import { SearchHighlights } from "./search";
 import { tableExtensions } from "./tables";
+import { unescapeWikiLinks, WikiLinks } from "./wiki-links";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
 const MarkdownLinkInput = Extension.create({
@@ -48,6 +49,7 @@ export const editorExtensions = [
   HeadingFolds,
   ...tableExtensions,
   MermaidDiagrams,
+  WikiLinks,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 
@@ -92,7 +94,7 @@ function unwrapSelfLinks(markdown: string): string {
   return markdown
     .split(FENCED_CODE)
     .map((part, index) =>
-      index % 2 === 1 ? part : part.replace(SELF_LINK, "$1"),
+      index % 2 === 1 ? part : unescapeWikiLinks(part.replace(SELF_LINK, "$1")),
     )
     .join("");
 }

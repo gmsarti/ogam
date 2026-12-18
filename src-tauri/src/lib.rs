@@ -3,6 +3,7 @@ mod comments;
 mod documents;
 mod error;
 mod files;
+mod links;
 mod projects;
 mod search;
 mod sections;
@@ -156,6 +157,11 @@ async fn read_asset(
     assets::read(root.as_deref(), &file, &src).map(tauri::ipc::Response::new)
 }
 
+#[tauri::command]
+async fn backlinks(root: PathBuf, path: PathBuf) -> Result<Vec<search::FileMatches>, AppError> {
+    links::backlinks(&root, &path)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
@@ -184,6 +190,7 @@ pub fn run() {
             replace_in_project,
             save_asset,
             read_asset,
+            backlinks,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

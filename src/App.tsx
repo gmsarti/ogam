@@ -24,15 +24,25 @@ import {
   type ProjectEntry,
   type Section,
 } from "./documents";
+import { Backlinks } from "./Backlinks";
 import { quoteSelection } from "./comments";
 import { CommentsMargin, type Draft } from "./CommentsMargin";
 import { setAppMenu } from "./context-menu";
 import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
+import { files } from "./fuzzy";
 import { foldAll } from "./folds";
 import { setImageContext } from "./images";
 import { insertDiagram } from "./mermaid";
-import { FileIcon, Logo, MarginIcon, OutlineIcon, SidebarIcon } from "./icons";
+import {
+  FileIcon,
+  LinkIcon,
+  Logo,
+  MarginIcon,
+  OutlineIcon,
+  SidebarIcon,
+} from "./icons";
+import { LinkSuggest } from "./LinkSuggest";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
 import { ProjectSearch } from "./ProjectSearch";
@@ -51,6 +61,7 @@ import {
   fromMarkdownFile,
   toMarkdownFile,
 } from "./markdown-editor";
+import { resolveLink, setLinkTargets, type LinkTargets } from "./wiki-links";
 
 /** Whether `path` is `entry` or inside it. */
 function within(path: string | null, entry: string): path is string {
@@ -121,8 +132,10 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The right side shows one panel at a time.
-  const [panel, setPanel] = useState<"comments" | "outline" | null>("comments");
-  const togglePanel = (name: "comments" | "outline") =>
+  const [panel, setPanel] = useState<
+    "comments" | "outline" | "backlinks" | null
+  >("comments");
+  const togglePanel = (name: "comments" | "outline" | "backlinks") =>
     setPanel((open) => (open === name ? null : name));
   // The start screen shows until a file, a new document or a project is opened.
   const [pastStart, setPastStart] = useState(
@@ -361,6 +374,26 @@ function App() {
     fileName(path).replace(/\.md$/i, ""),
   ];
 
+  // [[links]] only resolve inside a project, against its files.
+  function linkTargets(): LinkTargets | null {
+    if (project === null || commentRoot === null) return null;
+    const paths = files(project.entries, project.root).map((f) => f.path);
+    return { files: paths, from: path };
+  }
+
+  // Cmd+click on a [[link]] opens its file, or offers to create it next to the open one.
+  async function followLink(name: string) {
+    const targets = linkTargets();
+    if (targets === null || path === null) return;
+    const target = resolveLink(targets, name);
+    if (target !== null) return openFromSidebar(target);
+    const create = await ask(`Criar ${name}.md?`, {
+      title: "Ogam",
+      okLabel: "Criar",
+    });
+    if (create) sidebarActions.newFile(path.replace(/[\\/][^\\/]*$/, ""), name);
+  }
+
   function openFind(replace: boolean) {
     setFind((open) => ({ replace, focus: (open?.focus ?? 0) + 1 }));
   }
@@ -503,11 +536,32 @@ function App() {
       label: "Inserir tabela",
       run: () => editor.commands.insertTable({ rows: 3, cols: 3 }),
     },
+    ...(commentRoot !== null
+      ? [{ label: "Mostrar referências", run: () => setPanel("backlinks") }]
+      : []),
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),
     },
   ];
+
+  // Captured on the window, before ProseMirror moves the cursor into the link.
+  const onMouseDown = useEffectEvent((event: MouseEvent) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const link =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-wikilink]")
+        : null;
+    if (link === null || !editor.view.dom.contains(link)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void run(() => followLink(link.dataset.wikilink ?? ""));
+  });
+
+  const syncLinks = useEffectEvent(() =>
+    editor.view.dispatch(setLinkTargets(editor.state, linkTargets())),
+  );
+  useEffect(() => syncLinks(), [project, path]);
 
   const onCloseRequested = useEffectEvent(
     async (event: { preventDefault: () => void }) => {
@@ -559,9 +613,11 @@ function App() {
 
   useEffect(() => {
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown, true);
     const unlisten = getCurrentWindow().onCloseRequested(onCloseRequested);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown, true);
       void unlisten.then((stop) => stop());
     };
   }, []);
@@ -630,6 +686,21 @@ function App() {
               className={`ml-auto ${iconButton}`}
             >
               <OutlineIcon />
+            </button>
+          )}
+          {commentRoot !== null && (
+            <button
+              type="button"
+              aria-label={
+                panel === "backlinks"
+                  ? "Ocultar referências"
+                  : "Mostrar referências"
+              }
+              aria-pressed={panel === "backlinks"}
+              onClick={() => togglePanel("backlinks")}
+              className={iconButton}
+            >
+              <LinkIcon />
             </button>
           )}
           {commentRoot !== null && (
@@ -711,6 +782,17 @@ function App() {
               className="max-w-3xl min-w-0 flex-1 px-8 py-12"
             />
             {panel === "outline" && <Outline editor={editor} />}
+            {project !== null &&
+              path !== null &&
+              commentRoot !== null &&
+              panel === "backlinks" && (
+                <Backlinks
+                  root={commentRoot}
+                  path={path}
+                  entries={project.entries}
+                  open={(file) => void run(() => openFromSidebar(file))}
+                />
+              )}
             {commentRoot !== null && panel === "comments" && (
               <CommentsMargin
                 key={path}
@@ -723,6 +805,13 @@ function App() {
               />
             )}
           </div>
+          {project !== null && commentRoot !== null && (
+            <LinkSuggest
+              editor={editor}
+              root={project.root}
+              entries={project.entries}
+            />
+          )}
           <FormattingMenu
             editor={editor}
             onComment={commentRoot === null ? undefined : startComment}

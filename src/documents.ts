@@ -227,3 +227,11 @@ export function readAsset(
 ): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("read_asset", { root, file, src });
 }
+
+/** The other files with a `[[link]]` to `path`, each link with its line. */
+export function backlinks(
+  root: string,
+  path: string,
+): Promise<SearchResults["files"]> {
+  return invoke<SearchResults["files"]>("backlinks", { root, path });
+}
