@@ -31,6 +31,7 @@ import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
 import { foldAll } from "./folds";
 import { setImageContext } from "./images";
+import { insertDiagram } from "./mermaid";
 import { FileIcon, Logo, MarginIcon, OutlineIcon, SidebarIcon } from "./icons";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
@@ -497,6 +498,7 @@ function App() {
       label: "Mostrar estrutura do documento",
       run: () => setPanel("outline"),
     },
+    { label: "Inserir diagrama", run: () => insertDiagram(editor) },
     {
       label: "Inserir tabela",
       run: () => editor.commands.insertTable({ rows: 3, cols: 3 }),

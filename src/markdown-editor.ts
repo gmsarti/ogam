@@ -6,6 +6,7 @@ import { CommentHighlights } from "./comments";
 import { docForSave, LinkReveal } from "./link-reveal";
 import { HeadingFolds } from "./folds";
 import { Images } from "./images";
+import { MermaidDiagrams } from "./mermaid";
 import { SearchHighlights } from "./search";
 import { tableExtensions } from "./tables";
 
@@ -46,6 +47,7 @@ export const editorExtensions = [
   SearchHighlights,
   HeadingFolds,
   ...tableExtensions,
+  MermaidDiagrams,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 

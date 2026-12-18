@@ -227,3 +227,30 @@ body {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.8em;
 }
+
+/* Mermaid diagrams (see mermaid.ts): the code hides unless being edited or broken */
+.ogam-editor
+  pre.ogam-mermaid-source-hidden:not(:has(+ .ogam-mermaid.is-error)) {
+  display: none;
+}
+
+.ogam-mermaid {
+  cursor: pointer;
+  display: flex;
+  justify-content: center;
+}
+
+.ogam-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.ogam-mermaid-error {
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  padding: 0.4em 0.8em;
+  color: var(--color-muted);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+}
