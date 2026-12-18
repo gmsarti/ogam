@@ -48,6 +48,7 @@ import { Palette, type PaletteCommand } from "./Palette";
 import { ProjectSearch } from "./ProjectSearch";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
+import { setSpellcheck, spellcheckOn } from "./spellcheck";
 import {
   forgetProject,
   recentProjects,
@@ -554,6 +555,15 @@ function App() {
       label: `${writingModes(editor.state)[mode] ? "Desativar" : "Ativar"} ${name}`,
       run: () => toggleWritingMode(editor.view, mode),
     })),
+    {
+      label: spellcheckOn(editor.state)
+        ? "Desativar corretor ortográfico"
+        : "Ativar corretor ortográfico",
+      run: () =>
+        editor.view.dispatch(
+          setSpellcheck(editor.state, !spellcheckOn(editor.state)),
+        ),
+    },
     {
       label: "Mostrar/ocultar barra lateral",
       run: () => setSidebarOpen((open) => !open),

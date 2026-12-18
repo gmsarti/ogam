@@ -1095,3 +1095,31 @@ test("the references panel lists files linking here and opens them", async () =>
     screen.queryByRole("complementary", { name: "Referências" }),
   ).toBeNull();
 });
+
+test("the palette toggles the spell checker and right-click stays native", async () => {
+  const user = userEvent.setup();
+  const editor = await openProjectFile("# Um\n\nTexto\n");
+  const dom = editor.view.dom;
+  expect(dom.getAttribute("spellcheck")).toBe("true");
+
+  const event = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+  });
+  (dom.querySelector("p") as HTMLElement).dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+  expect(showMenu).not.toHaveBeenCalled();
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.click(
+    screen.getByRole("option", { name: "Desativar corretor ortográfico" }),
+  );
+  expect(dom.getAttribute("spellcheck")).toBe("false");
+  expect(localStorage.getItem("ogam.prefs.spellcheck")).toBe("false");
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.click(
+    screen.getByRole("option", { name: "Ativar corretor ortográfico" }),
+  );
+  expect(dom.getAttribute("spellcheck")).toBe("true");
+});

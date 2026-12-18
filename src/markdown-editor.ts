@@ -11,6 +11,7 @@ import { SearchHighlights } from "./search";
 import { tableExtensions } from "./tables";
 import { unescapeWikiLinks, WikiLinks } from "./wiki-links";
 import { WritingModesExtension } from "./writing-modes";
+import { Spellcheck } from "./spellcheck";
 
 // Typing [text](url) turns into a link showing only the text, like the other Markdown shortcuts.
 const MarkdownLinkInput = Extension.create({
@@ -40,6 +41,9 @@ export const editorExtensions = [
   StarterKit.configure({
     underline: false,
     link: { openOnClick: false, autolink: true },
+    // The frontmatter is a code block too, so it is not spell-checked either.
+    codeBlock: { HTMLAttributes: { spellcheck: "false" } },
+    code: { HTMLAttributes: { spellcheck: "false" } },
   }),
   Markdown,
   Images,
@@ -52,6 +56,7 @@ export const editorExtensions = [
   MermaidDiagrams,
   WikiLinks,
   WritingModesExtension,
+  Spellcheck,
   Placeholder.configure({ placeholder: "Comece a escrever…" }),
 ];
 
