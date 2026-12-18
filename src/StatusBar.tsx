@@ -48,7 +48,9 @@ export function StatusBar({
         ))}
       </nav>
       <span aria-hidden="true">·</span>
-      <span>{count.format(words)} palavras</span>
+      <span>
+        {count.format(words)} {words === 1 ? "palavra" : "palavras"}
+      </span>
       {goal !== null && (
         <span
           title="Meta do documento"
@@ -66,7 +68,10 @@ export function StatusBar({
         </span>
       )}
       <span aria-hidden="true">·</span>
-      <span>{count.format(characters)} caracteres</span>
+      <span>
+        {count.format(characters)}{" "}
+        {characters === 1 ? "caractere" : "caracteres"}
+      </span>
       <span aria-hidden="true">·</span>
       <span>Markdown</span>
       {focus && <span className="text-accent">Foco</span>}

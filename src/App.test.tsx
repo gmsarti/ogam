@@ -581,9 +581,7 @@ test("the palette runs commands and closes with Esc", async () => {
   const options = within(
     screen.getByRole("listbox", { name: "Resultados" }),
   ).getAllByRole("option");
-  expect(options.map((o) => o.textContent)).toEqual([
-    "Mostrar/ocultar barra lateral",
-  ]);
+  expect(options.map((o) => o.textContent)).toEqual(["Ocultar barra lateral"]);
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
 
@@ -612,7 +610,7 @@ test("the palette lists recently opened files first", async () => {
   await user.keyboard("{ArrowUp}");
   expect(
     within(screen.getByRole("dialog")).getByRole("option", {
-      name: "Mostrar/ocultar barra lateral",
+      name: "Ocultar barra lateral",
     }).ariaSelected,
   ).toBe("true");
 });
@@ -747,6 +745,12 @@ test("the status bar shows the path and counts words and characters", async () =
   ).toBe("livro/capitulos/um");
   expect(within(status).getByText("4 palavras")).toBeTruthy();
   expect(within(status).getByText("19 caracteres")).toBeTruthy();
+});
+
+test("the status bar counts a single word in the singular", async () => {
+  await openTestFile("Palavra\n");
+  const status = screen.getByRole("contentinfo");
+  expect(within(status).getByText("1 palavra")).toBeTruthy();
 });
 
 test("Cmd+F finds in the file and Cmd+Alt+F replaces all", async () => {
@@ -1101,8 +1105,10 @@ test("the references panel lists files linking here and opens them", async () =>
   await openProjectFile("# Um\n");
 
   await user.keyboard("{Meta>}p{/Meta}");
-  await user.keyboard("Mostrar referências{Enter}");
-  const panel = screen.getByRole("complementary", { name: "Referências" });
+  await user.keyboard("Mostrar quem cita este documento{Enter}");
+  const panel = screen.getByRole("complementary", {
+    name: "Quem cita este documento",
+  });
   expect(docs.backlinks).toHaveBeenCalledWith(
     "/livro",
     "/livro/capitulos/um.md",
@@ -1120,9 +1126,11 @@ test("the references panel lists files linking here and opens them", async () =>
   await waitFor(() =>
     expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
   );
-  await user.click(screen.getByRole("button", { name: "Ocultar referências" }));
+  await user.click(
+    screen.getByRole("button", { name: "Ocultar quem cita este documento" }),
+  );
   expect(
-    screen.queryByRole("complementary", { name: "Referências" }),
+    screen.queryByRole("complementary", { name: "Quem cita este documento" }),
   ).toBeNull();
 });
 
@@ -1525,6 +1533,9 @@ test("tags in the sidebar and the palette filter the tree", async () => {
     screen.getByRole("combobox", { name: "Filtrar por tag" }),
     "rascunho",
   );
+  const picker = screen.getByRole("dialog", { name: "Paleta" });
+  expect(within(picker).getByText("Tags")).toBeTruthy();
+  expect(within(picker).getByText(/↵ Filtrar/)).toBeTruthy();
   await user.keyboard("{Enter}");
   expect(tagButton("#Rascunho 2").getAttribute("aria-pressed")).toBe("true");
   expect(within(sidebar).getByRole("button", { name: "ideias" })).toBeTruthy();

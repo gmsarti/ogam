@@ -774,7 +774,12 @@ function App() {
       run: () => editor.commands.insertTable({ rows: 3, cols: 3 }),
     },
     ...(commentRoot !== null
-      ? [{ label: "Mostrar referências", run: () => setPanel("backlinks") }]
+      ? [
+          {
+            label: "Mostrar quem cita este documento",
+            run: () => setPanel("backlinks"),
+          },
+        ]
       : []),
     ...(
       [
@@ -827,7 +832,7 @@ function App() {
       ? [{ label: "Exportar o Livro inteiro…", run: () => setBookExport(true) }]
       : []),
     {
-      label: "Mostrar/ocultar barra lateral",
+      label: sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral",
       run: () => setSidebarOpen((open) => !open),
     },
   ];
@@ -1019,8 +1024,8 @@ function App() {
               type="button"
               aria-label={
                 panel === "backlinks"
-                  ? "Ocultar referências"
-                  : "Mostrar referências"
+                  ? "Ocultar quem cita este documento"
+                  : "Mostrar quem cita este documento"
               }
               aria-pressed={panel === "backlinks"}
               onClick={() => togglePanel("backlinks")}
@@ -1224,6 +1229,8 @@ function App() {
           entries={[]}
           recent={[]}
           placeholder="Exportar o Livro como…"
+          group="Formatos"
+          action="Exportar"
           commands={EXPORT_FORMATS.map(([name, format]) => ({
             label: name,
             run: () => exportAs(format, true),
@@ -1241,6 +1248,8 @@ function App() {
           entries={[]}
           recent={[]}
           placeholder="Filtrar por tag…"
+          group="Tags"
+          action="Filtrar"
           commands={project.tags.map((t) => ({
             label: `#${t.name} (${t.files.length})`,
             run: () => {
