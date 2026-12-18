@@ -96,6 +96,9 @@ function fileName(path: string | null): string {
 
 // The project open at quit, reopened on start; the full list is in recent-projects.ts.
 const LAST_PROJECT = "ogam.lastProject";
+const AUTOSAVE_PREF = "ogam.prefs.autosave";
+// Like Obsidian: a short pause after typing; a crash loses at most this much.
+const AUTOSAVE_DELAY = 2000;
 
 // Per project root, most recent first.
 const RECENT_FILES = "ogam.recentFiles:";
@@ -172,6 +175,10 @@ function App() {
   // An autosave error is shown once, not on every pause in typing.
   const saveFailed = useRef(false);
   const hasRecovery = useRef(false);
+  // shortcut: kept in localStorage, moves to the settings file with 2.22
+  const [autosaveOn, setAutosaveOn] = useState(
+    () => localStorage.getItem(AUTOSAVE_PREF) !== "false",
+  );
   const editor = useEditor({
     extensions: editorExtensions,
     content: "",
@@ -486,11 +493,11 @@ function App() {
     dropRecovery();
   }
 
-  /** Saves a titled document, or else keeps its text as a recovery draft; true when nothing is left unsaved. */
+  /** Saves a titled document (when autosave is on), or else keeps its text as a recovery draft; true when nothing is left unsaved. */
   async function autosave(): Promise<boolean> {
     const content = toMarkdownFile(editor);
     if (content === savedMarkdown.current) return true;
-    if (path !== null) {
+    if (path !== null && autosaveOn) {
       try {
         await writeFile(path, content);
         setDirty(toMarkdownFile(editor) !== content);
@@ -687,6 +694,15 @@ function App() {
         ),
     },
     {
+      label: autosaveOn
+        ? "Desativar salvamento automático"
+        : "Ativar salvamento automático",
+      run: () => {
+        localStorage.setItem(AUTOSAVE_PREF, String(!autosaveOn));
+        setAutosaveOn(!autosaveOn);
+      },
+    },
+    {
       label: "Selecionar próxima ocorrência",
       run: () => selectNextOccurrence(editor.view),
     },
@@ -728,12 +744,12 @@ function App() {
     (found: Recovery | null) => void run(() => offerRecovery(found)),
   );
 
-  // Autosave ~1 s after the last edit and when the window loses focus.
+  // Autosave 2 s after the last edit and when the window loses focus.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => onIdle(), 1000);
+      timer = setTimeout(() => onIdle(), AUTOSAVE_DELAY);
     };
     const onBlur = () => onIdle();
     editor.on("update", schedule);

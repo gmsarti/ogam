@@ -8,10 +8,11 @@ Nunca perder texto: salvar sozinho, recuperar o que não foi salvo após uma fal
 
 ### Salvamento automático e recuperação (2.11)
 
-- Um documento com caminho é salvo sozinho ~1 s depois da última edição e também ao trocar de arquivo, fechar o projeto, ir para a página inicial, fechar a janela e quando a janela perde o foco. Usa o mesmo caminho do `Cmd+S` (mesma serialização, gravação atômica). `Cmd+S` continua salvando na hora.
+- Um documento com caminho é salvo sozinho 2 s depois da última edição (como no Obsidian) e também ao trocar de arquivo, fechar o projeto, ir para a página inicial, fechar a janela e quando a janela perde o foco. Usa o mesmo caminho do `Cmd+S` (mesma serialização, gravação atômica). `Cmd+S` continua salvando na hora.
+- O salvamento automático pode ser desligado pela paleta ("Desativar salvamento automático"), guardado em `localStorage` `ogam.prefs.autosave` até as configurações da 2.22. Desligado, só o `Cmd+S` grava o arquivo; o texto alterado continua indo para a cópia de recuperação e trocar de arquivo volta a perguntar "Descartar?". O tempo não é configurável: como no Obsidian e no Google Docs, a proteção contra arrependimento fica nas cópias locais (2.26) e no histórico da Etapa 3.
 - A barra de status continua mostrando "Salvo" / "Não salvo".
 - Se o salvamento automático falhar, a mensagem de erro aparece uma vez (não a cada pausa na digitação) e o documento continua "Não salvo". A mensagem volta a aparecer só depois de um salvamento bem-sucedido seguido de nova falha.
-- Um documento sem título nunca é gravado nas pastas do usuário: o texto vai para uma cópia de recuperação na pasta de dados do app (`<app data>/recovery/draft.json`), ~1 s depois da última edição e ao perder o foco.
+- Um documento sem título nunca é gravado nas pastas do usuário: o texto vai para uma cópia de recuperação na pasta de dados do app (`<app data>/recovery/draft.json`), 2 s depois da última edição e ao perder o foco.
 - Um documento com título cujo salvamento falhou também vai para a cópia de recuperação, com o seu caminho.
 - Existe uma única cópia de recuperação (o app tem um documento aberto). Ela é apagada depois de um salvamento bem-sucedido, ao abrir outro arquivo ou documento novo e quando o usuário escolhe descartar as alterações. O tamanho é limitado a 20 MB.
 - Ao iniciar, se há uma cópia de recuperação, o app pergunta "Encontramos um texto não salvo de <data>. Recuperar?". "Recuperar" abre o texto como "Não salvo", com o caminho original se tinha um (o próximo salvamento grava lá); "Descartar" apaga a cópia.
@@ -37,7 +38,7 @@ Nunca perder texto: salvar sozinho, recuperar o que não foi salvo após uma fal
 
 ## Critérios de aceite
 
-- [ ] Editar um arquivo e parar de digitar por 1 s grava o arquivo; a barra mostra "Salvo".
+- [ ] Editar um arquivo e parar de digitar por 2 s grava o arquivo; a barra mostra "Salvo".
 - [ ] Trocar de arquivo, fechar o projeto ou sair da janela salva as alterações.
 - [ ] Um documento sem título não cria arquivos nas pastas do usuário; após fechar o app à força, ao reabrir ele oferece recuperar o texto.
 - [ ] Um erro de gravação aparece uma vez e o documento fica "Não salvo".
@@ -45,3 +46,4 @@ Nunca perder texto: salvar sozinho, recuperar o que não foi salvo após uma fal
 - [ ] Criar, renomear ou apagar arquivos no Finder atualiza a barra lateral.
 - [ ] Apagar o arquivo aberto no Finder mantém o texto no editor como "Sem título".
 - [ ] Salvar no Ogam não dispara a pergunta de mudança externa.
+- [ ] Com o salvamento automático desligado pela paleta, editar não grava o arquivo, trocar de arquivo pergunta "Descartar?" e `Cmd+S` grava.

@@ -1176,13 +1176,13 @@ function captureDiskChanges(): { emit: (paths: string[]) => Promise<void> } {
   return { emit: async (paths) => act(() => handler(paths)) };
 }
 
-test("autosaves a titled document one second after the last edit", async () => {
+test("autosaves a titled document two seconds after the last edit", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = await openTestFile("Texto\n");
   await typeAtEnd(user, " novo");
   expect(screen.getByText("Não salvo")).toBeTruthy();
 
-  await act(() => vi.advanceTimersByTimeAsync(900));
+  await act(() => vi.advanceTimersByTimeAsync(1900));
   expect(docs.writeMarkdown).not.toHaveBeenCalled();
   await act(() => vi.advanceTimersByTimeAsync(200));
   expect(docs.writeMarkdown).toHaveBeenCalledTimes(1);
@@ -1200,7 +1200,7 @@ test("an untitled document is kept as a recovery draft, not written", async () =
   render(<App />);
   await user.click(screen.getByRole("button", { name: /Novo documento/ }));
   await typeAtEnd(user, "rascunho");
-  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
 
   expect(docs.writeRecovery).toHaveBeenCalledWith(null, "rascunho\n");
   expect(docs.writeMarkdown).not.toHaveBeenCalled();
@@ -1212,9 +1212,9 @@ test("a failing autosave is reported once, stays dirty and keeps a draft", async
   const user = await openTestFile("Texto\n");
   docs.writeMarkdown.mockRejectedValue("Sem permissão para acessar o arquivo.");
   await typeAtEnd(user, " a");
-  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
   await typeAtEnd(user, "b");
-  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
 
   expect(docs.writeMarkdown).toHaveBeenCalledTimes(2);
   expect(message).toHaveBeenCalledTimes(1);
@@ -1238,6 +1238,44 @@ test("switching files autosaves the open one instead of asking", async () => {
     "Texto novo\n",
   );
   expect(ask).not.toHaveBeenCalled();
+});
+
+test("with autosave off, edits only become a draft and switching asks", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = await openTestFile("Texto\n");
+  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("salvamento autom");
+  await user.click(
+    screen.getByRole("option", { name: "Desativar salvamento automático" }),
+  );
+  expect(localStorage.getItem("ogam.prefs.autosave")).toBe("false");
+
+  await typeAtEnd(user, " novo");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(docs.writeMarkdown).not.toHaveBeenCalled();
+  expect(docs.writeRecovery).toHaveBeenLastCalledWith(
+    "/notes/capitulo.md",
+    "Texto novo\n",
+  );
+
+  vi.mocked(ask).mockResolvedValue(false);
+  docs.pickMarkdownFile.mockResolvedValue("/notes/outro.md");
+  await user.keyboard("{Meta>}o{/Meta}");
+  await waitFor(() =>
+    expect(ask).toHaveBeenCalledWith("Há alterações não salvas. Descartar?", {
+      title: "Ogam",
+      kind: "warning",
+    }),
+  );
+  expect(docs.writeMarkdown).not.toHaveBeenCalled();
+
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() =>
+    expect(docs.writeMarkdown).toHaveBeenCalledWith(
+      "/notes/capitulo.md",
+      "Texto novo\n",
+    ),
+  );
 });
 
 test("offers to recover a draft on start and saves it to its file", async () => {
