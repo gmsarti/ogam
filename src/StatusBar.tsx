@@ -1,5 +1,6 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { writingModes } from "./writing-modes";
+import { countWords, documentGoal, documentText, useWordsToday } from "./goals";
 
 const count = new Intl.NumberFormat("pt-BR");
 
@@ -8,22 +9,29 @@ export function StatusBar({
   editor,
   crumbs,
   dirty,
+  dailyGoal,
 }: {
   editor: Editor;
   crumbs: string[];
   dirty: boolean;
+  /** Words per day; 0 hides it. */
+  dailyGoal: number;
 }) {
   // Re-rendered on every change, so it lives apart from the rest of the App.
   const text = useEditorState({
     editor,
-    selector: ({ editor }) =>
-      editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n"),
+    selector: ({ editor }) => documentText(editor.state.doc),
   });
+  const goal = useEditorState({
+    editor,
+    selector: ({ editor }) => documentGoal(editor.state.doc),
+  });
+  const today = useWordsToday(editor);
   const { focus, typewriter } = useEditorState({
     editor,
     selector: ({ editor }) => writingModes(editor.state),
   });
-  const words = text.split(/\s+/).filter(Boolean).length;
+  const words = countWords(text);
   const characters = text.replace(/\n/g, "").length;
   return (
     <footer className="flex h-7 shrink-0 items-center gap-2 border-t border-line bg-surface px-3 text-xs text-muted">
@@ -41,6 +49,22 @@ export function StatusBar({
       </nav>
       <span aria-hidden="true">·</span>
       <span>{count.format(words)} palavras</span>
+      {goal !== null && (
+        <span
+          title="Meta do documento"
+          className={words >= goal ? "text-accent" : ""}
+        >
+          {count.format(words)} / {count.format(goal)}
+        </span>
+      )}
+      {dailyGoal > 0 && (
+        <span
+          title="Meta diária"
+          className={today >= dailyGoal ? "text-accent" : ""}
+        >
+          hoje {count.format(today)} / {count.format(dailyGoal)}
+        </span>
+      )}
       <span aria-hidden="true">·</span>
       <span>{count.format(characters)} caracteres</span>
       <span aria-hidden="true">·</span>

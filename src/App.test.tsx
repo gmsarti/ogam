@@ -1145,6 +1145,59 @@ test("the palette toggles the spell checker and right-click stays native", async
   expect(dom.getAttribute("spellcheck")).toBe("true");
 });
 
+test("the status bar shows the document and daily goals set from the palette", async () => {
+  const user = await openTestFile("Um dois três\n");
+  const status = screen.getByRole("contentinfo");
+  expect(within(status).queryByTitle("Meta do documento")).toBeNull();
+  expect(within(status).queryByTitle("Meta diária")).toBeNull();
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.click(
+    screen.getByRole("option", { name: "Definir meta deste documento…" }),
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Meta deste documento" }),
+    "2000{Enter}",
+  );
+  expect(within(status).getByTitle("Meta do documento").textContent).toBe(
+    "5 / 2.000",
+  );
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.click(
+    screen.getByRole("option", { name: "Definir meta diária…" }),
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Meta diária" }),
+    "3{Enter}",
+  );
+  const daily = within(status).getByTitle("Meta diária");
+  // Opening the file counted nothing; the meta line adds its two words, like the word count.
+  expect(daily.textContent).toBe("hoje 2 / 3");
+  expect(daily.className).not.toContain("text-accent");
+
+  const dom = screen.getByRole("textbox", { name: "Editor" });
+  act(() => {
+    const { commands } = (dom as HTMLElement & { editor: Editor }).editor;
+    commands.focus("end");
+    commands.insertContent(" quatro");
+  });
+  expect(daily.textContent).toBe("hoje 3 / 3");
+  expect(daily.className).toContain("text-accent");
+  expect(localStorage.getItem("ogam.prefs.dailyGoal")).toBe("3");
+
+  // Opening another document adds nothing to today.
+  docs.pickMarkdownFile.mockResolvedValue("/notes/outro.md");
+  docs.readMarkdown.mockResolvedValue("Cinco palavras bem aqui mesmo\n");
+  await user.keyboard("{Meta>}o{/Meta}");
+  await screen.findByText("outro.md");
+  expect(within(status).getByText("5 palavras")).toBeTruthy();
+  expect(within(status).getByTitle("Meta diária").textContent).toBe(
+    "hoje 3 / 3",
+  );
+  expect(within(status).queryByTitle("Meta do documento")).toBeNull();
+});
+
 async function openTestFile(content: string) {
   // No delays, so typing also works under fake timers.
   const user = userEvent.setup({ delay: null });
