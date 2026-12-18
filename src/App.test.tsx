@@ -48,6 +48,9 @@ vi.mock("./documents", () => ({
   deleteRecovery: vi.fn(() => Promise.resolve()),
   watchPath: vi.fn(() => Promise.resolve()),
   onDiskChange: vi.fn(() => Promise.resolve(() => {})),
+  snapshotVersion: vi.fn(() => Promise.resolve()),
+  listVersions: vi.fn(),
+  readVersion: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   ask: vi.fn(),
@@ -1381,4 +1384,48 @@ test("a file removed outside keeps its text as an unsaved document", async () =>
     within(screen.getByRole("banner")).getByText("Sem título"),
   ).toBeTruthy();
   expect(screen.getByText("Não salvo")).toBeTruthy();
+});
+
+test("restores a previous version in one undo step and snapshots on save", async () => {
+  const user = userEvent.setup();
+  docs.listVersions.mockResolvedValue([{ id: "20261218-143200", words: 2 }]);
+  docs.readVersion.mockResolvedValue("# Antes\n");
+  docs.writeMarkdown.mockResolvedValue();
+  const editor = await openProjectFile("# Agora\n");
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.keyboard("Versões anteriores{Enter}");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Versões anteriores",
+  });
+  await waitFor(() =>
+    expect(within(dialog).getByLabelText("Prévia").textContent).toBe(
+      "# Antes\n",
+    ),
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Restaurar esta versão" }),
+  );
+
+  expect(docs.snapshotVersion).toHaveBeenCalledWith(
+    "/livro",
+    "/livro/capitulos/um.md",
+    true,
+  );
+  expect(await screen.findByRole("heading", { name: "Antes" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
+  act(() => {
+    editor.commands.undo();
+  });
+  expect(screen.getByRole("heading", { name: "Agora" })).toBeTruthy();
+
+  await user.keyboard("{Meta>}s{/Meta}");
+  await waitFor(() =>
+    expect(docs.snapshotVersion).toHaveBeenCalledWith(
+      "/livro",
+      "/livro/capitulos/um.md",
+      false,
+    ),
+  );
 });
