@@ -125,6 +125,13 @@ export const CloseIcon = (p: IconProps) => (
   </Icon>
 );
 
+// Two opposite arrows: one text goes out, another comes in.
+export const ReplaceIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5" />
+  </Icon>
+);
+
 const KIND_PATHS: Record<SectionKind, ReactNode> = {
   // Calendar page
   diario: (

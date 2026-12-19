@@ -11,6 +11,7 @@ import {
   MoreIcon,
   PlusIcon,
 } from "./icons";
+import { Button, IconButton } from "./Button";
 import { KIND_LABELS } from "./kinds";
 import { reorder, sortByOrder } from "./order";
 import { filterTree, type Tag } from "./tags";
@@ -483,17 +484,17 @@ export function Sidebar({
                         </span>
                       )}
                       {section?.kind === "diario" && (
-                        <button
-                          type="button"
-                          aria-label={`Entrada de hoje em ${entry.name}`}
+                        <IconButton
+                          label={`Entrada de hoje em ${entry.name}`}
+                          title="Entrada de hoje"
                           onClick={(event) => {
                             event.preventDefault();
                             actions.dailyNote(entry.name);
                           }}
-                          className="shrink-0 text-xs text-accent hover:underline"
+                          className="-my-1"
                         >
-                          + hoje
-                        </button>
+                          <PlusIcon className="size-3.5" />
+                        </IconButton>
                       )}
                       {more}
                     </>
@@ -548,14 +549,13 @@ export function Sidebar({
           <div className="mb-1 px-3">
             <span className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-xs text-ink ring-1 ring-accent/40">
               #{active.name}
-              <button
-                type="button"
-                aria-label="Limpar filtro de tag"
+              <IconButton
+                label="Limpar filtro de tag"
                 onClick={() => setTag(null)}
-                className="text-muted hover:text-ink"
+                className="-my-1 -mr-1.5"
               >
                 <CloseIcon className="size-3" />
-              </button>
+              </IconButton>
             </span>
           </div>
         )}
@@ -652,12 +652,9 @@ function AddSection({
           placeholder={SECTION_KINDS[kind].folder}
           className="rounded border border-line bg-canvas px-1 py-0.5 text-ink"
         />
-        <button
-          type="submit"
-          className="self-start rounded bg-accent px-2 py-0.5 text-white"
-        >
+        <Button type="submit" variant="primary" className="self-start">
           Adicionar
-        </button>
+        </Button>
       </form>
     </details>
   );

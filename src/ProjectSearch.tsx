@@ -9,15 +9,14 @@ import {
   type Replaced,
   type SearchResults,
 } from "./documents";
-import { ChevronIcon, CloseIcon, FileIcon } from "./icons";
+import { Button, IconButton } from "./Button";
+import { ChevronIcon, CloseIcon, FileIcon, ReplaceIcon } from "./icons";
 import type { SearchQuery } from "./search";
 
 const toggle =
   "rounded px-1.5 py-0.5 text-xs text-muted hover:text-ink aria-pressed:bg-accent/25 aria-pressed:text-ink";
 const field =
   "min-w-0 flex-1 rounded border border-line bg-canvas px-2 py-1 text-sm text-ink outline-none focus:border-accent";
-const action =
-  "shrink-0 rounded px-2 py-1 text-xs text-muted hover:bg-line hover:text-ink";
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -183,31 +182,26 @@ export function ProjectSearch({
         <h2 className="truncate text-xs font-semibold tracking-wide text-muted uppercase">
           Buscar no projeto
         </h2>
-        <button
-          type="button"
-          aria-label="Voltar aos arquivos"
-          title="Voltar aos arquivos (Esc)"
+        <IconButton
+          label="Voltar aos arquivos"
+          shortcut="Esc"
           onClick={close}
-          className={`ml-auto ${action}`}
+          className="ml-auto"
         >
           <CloseIcon className="size-3.5" />
-        </button>
+        </IconButton>
       </div>
       <div className="flex flex-col gap-1.5 border-b border-line px-3 pb-3">
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label={
-              showReplace ? "Ocultar substituir" : "Mostrar substituir"
-            }
+          <IconButton
+            label={showReplace ? "Ocultar substituir" : "Mostrar substituir"}
             aria-expanded={showReplace}
             onClick={() => setShowReplace((on) => !on)}
-            className="rounded p-0.5 text-muted hover:text-ink"
           >
             <ChevronIcon
               className={`size-3.5 transition-transform ${showReplace ? "rotate-90" : ""}`}
             />
-          </button>
+          </IconButton>
           <input
             ref={input}
             aria-label="Buscar"
@@ -241,22 +235,20 @@ export function ProjectSearch({
           </button>
         </div>
         {showReplace && (
-          <div className="flex items-center gap-1 pl-5">
+          <div className="flex flex-wrap items-center gap-1 pl-7 text-xs">
             <input
               aria-label="Substituir por"
               placeholder="Substituir por"
               value={replacement}
               onChange={(event) => setReplacement(event.target.value)}
-              className={field}
+              className={`basis-full ${field}`}
             />
-            <button
-              type="button"
+            <Button
               disabled={total === 0}
               onClick={() => void run(() => replace(null))}
-              className={`${action} disabled:opacity-40`}
             >
               Substituir todos
-            </button>
+            </Button>
           </div>
         )}
         <p aria-live="polite" className="text-xs text-muted">
@@ -269,13 +261,13 @@ export function ProjectSearch({
                 : `${plural(total, "resultado", "resultados")} em ${plural(results.files.length, "arquivo", "arquivos")}`}
         </p>
         {undo.length > 0 && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={() => void run(undoReplace)}
-            className={`self-start ${action}`}
+            className="-ml-2 self-start text-xs"
           >
             Desfazer substituição
-          </button>
+          </Button>
         )}
         {results?.truncated === true && (
           <p className="text-xs text-accent">
@@ -300,15 +292,13 @@ export function ProjectSearch({
                     {file.matches.length}
                   </span>
                   {showReplace && (
-                    <button
-                      type="button"
-                      aria-label={`Substituir no arquivo ${name}`}
+                    <IconButton
+                      label={`Substituir no arquivo ${name}`}
                       title="Substituir no arquivo"
                       onClick={() => void run(() => replace(file.path))}
-                      className={action}
                     >
-                      Substituir
-                    </button>
+                      <ReplaceIcon className="size-3.5" />
+                    </IconButton>
                   )}
                 </div>
                 <ul>
