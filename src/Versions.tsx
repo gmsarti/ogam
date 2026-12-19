@@ -58,7 +58,7 @@ export function Versions({ root, path, restore, run, close }: VersionsProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}
@@ -69,7 +69,7 @@ export function Versions({ root, path, restore, run, close }: VersionsProps) {
         tabIndex={-1}
         ref={box}
         onKeyDown={onKeyDown}
-        className="flex h-[70vh] outline-none w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-line bg-surface text-sm shadow-2xl"
+        className="flex h-[70vh] outline-none w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-line-strong bg-elevated text-sm shadow-elevated"
       >
         <h2 className="border-b border-line px-4 py-3 font-medium">
           Versões anteriores

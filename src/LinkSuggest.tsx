@@ -71,7 +71,7 @@ export function LinkSuggest({
       role="listbox"
       aria-label="Links para arquivos"
       style={{ left: at.left, top: at.bottom + 4 }}
-      className="fixed z-30 w-64 overflow-hidden rounded-md border border-line bg-surface p-1 text-sm shadow-xl"
+      className="fixed z-30 w-64 overflow-hidden rounded-md border border-line-strong bg-elevated p-1 text-sm shadow-elevated"
     >
       {items.map((item, i) => (
         <li

@@ -105,7 +105,7 @@ export function FindBar({
           onClose();
         }
       }}
-      className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-2 shadow-lg shadow-black/40"
+      className="flex flex-col gap-1.5 rounded-lg border border-line-strong bg-elevated p-2 shadow-elevated"
     >
       <div className="flex items-center gap-1.5">
         <button

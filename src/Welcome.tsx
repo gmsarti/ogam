@@ -126,7 +126,7 @@ export function Welcome({
                   {p.kinds.map((kind) => (
                     <span
                       key={kind}
-                      className="rounded border border-accent/40 bg-accent/10 px-1.5 text-[11px] text-ink/85"
+                      className="rounded bg-line px-1.5 text-[11px] text-muted"
                     >
                       {KIND_LABELS[kind]}
                     </span>
