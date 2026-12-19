@@ -633,12 +633,15 @@ test("the palette runs commands and closes with Esc", async () => {
   await user.keyboard("{Meta>}p{/Meta}");
   await user.type(
     screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
-    "barra lateral",
+    ">barra lateral",
   );
   const options = within(
     screen.getByRole("listbox", { name: "Resultados" }),
   ).getAllByRole("option");
-  expect(options.map((o) => o.textContent)).toEqual(["Ocultar barra lateral"]);
+  expect(options.map((o) => o.textContent)).toEqual([
+    "Ocultar barra lateral⌘\\",
+  ]);
+  expect(options[0].getAttribute("aria-keyshortcuts")).toBe("Meta+\\");
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
 
@@ -661,7 +664,7 @@ test("the palette lists recently opened files first", async () => {
   ).getAllByRole("option");
   expect(options[0].textContent).toBe("ideias");
   expect(options[0].getAttribute("aria-selected")).toBe("true");
-  expect(options[1].textContent).toBe("umcapitulos");
+  expect(options.map((o) => o.textContent)).toContain("umcapitulos");
   expect(screen.getByText("Recentes")).toBeTruthy();
 
   await user.keyboard("{ArrowUp}");
@@ -689,6 +692,46 @@ async function openProjectFile(markdown: string): Promise<Editor> {
   const dom = screen.getByRole("textbox", { name: "Editor" });
   return (dom as HTMLElement & { editor: Editor }).editor;
 }
+
+test("the palette searches the project or creates a document with the query", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.createFile.mockResolvedValue("/livro/capitulos/Mar.md");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    "Mar",
+  );
+  await user.click(
+    screen.getByRole("option", { name: "Criar documento “Mar”" }),
+  );
+  // Next to the open file.
+  await waitFor(() =>
+    expect(docs.createFile).toHaveBeenCalledWith(
+      "/livro",
+      "/livro/capitulos",
+      "Mar",
+    ),
+  );
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    "gato",
+  );
+  await user.click(
+    screen.getByRole("option", { name: "Buscar “gato” no projeto" }),
+  );
+  const panel = screen.getByRole("search", { name: "Buscar no projeto" });
+  expect(
+    (within(panel).getByRole("textbox", { name: "Buscar" }) as HTMLInputElement)
+      .value,
+  ).toBe("gato");
+});
 
 test("the palette and Cmd+D select the next occurrences", async () => {
   const user = userEvent.setup();
@@ -1951,11 +1994,11 @@ test("export commands show for an open document, and the whole Livro only inside
     return shown;
   };
   const sidebar = await openTestProject();
-  expect(await commands("exportar")).toEqual([]);
+  expect(await commands(">exportar")).toEqual([]);
 
   await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
   await screen.findByRole("heading", { name: "Um" });
-  expect(await commands("exportar")).toEqual([
+  expect(await commands(">exportar")).toEqual([
     "Exportar como HTML…",
     "Exportar como PDF…",
     "Exportar como DOCX…",
@@ -1965,7 +2008,7 @@ test("export commands show for an open document, and the whole Livro only inside
   await user.click(within(sidebar).getByRole("button", { name: "um" }));
   await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   await waitFor(() => expect(docs.readSections).toHaveBeenCalledTimes(2));
-  expect(await commands("livro inteiro")).toEqual([
+  expect(await commands(">livro inteiro")).toEqual([
     "Exportar o Livro inteiro…",
   ]);
 

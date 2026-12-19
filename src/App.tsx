@@ -199,6 +199,7 @@ function App() {
   } | null>(null);
   // Replaces the file tree while open; changes on every Cmd+Shift+F, like `find.focus`.
   const [projectSearch, setProjectSearch] = useState<number | null>(null);
+  const [projectSearchText, setProjectSearchText] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   // Compared on every update, so revealing a link or undoing back to the saved text is not "dirty".
@@ -515,9 +516,11 @@ function App() {
     setFind((open) => ({ replace, focus: (open?.focus ?? 0) + 1 }));
   }
 
-  function openProjectSearch() {
+  // `text` fills the search box, from the palette's query.
+  function openProjectSearch(text?: string) {
     if (project === null) return;
     setSidebarOpen(true);
+    setProjectSearchText(text);
     setProjectSearch((open) => (open ?? 0) + 1);
   }
 
@@ -800,19 +803,38 @@ function App() {
       ? [
           {
             label: "Nova entrada de hoje",
+            shortcut: "⌘⇧D",
             run: () => void run(() => openDailyNote()),
           },
         ]
       : []),
-    { label: "Buscar no arquivo", run: () => openFind(false) },
-    { label: "Substituir no arquivo", run: () => openFind(true) },
+    { label: "Buscar no arquivo", shortcut: "⌘F", run: () => openFind(false) },
+    {
+      label: "Substituir no arquivo",
+      shortcut: "⌘⌥F",
+      run: () => openFind(true),
+    },
     ...(project !== null
-      ? [{ label: "Buscar no projeto", run: openProjectSearch }]
+      ? [
+          {
+            label: "Buscar no projeto",
+            shortcut: "⌘⇧F",
+            run: () => openProjectSearch(),
+          },
+        ]
       : []),
-    { label: "Novo documento", run: () => void run(newFile) },
+    { label: "Novo documento", shortcut: "⌘N", run: () => void run(newFile) },
     { label: "Ir para a página inicial", run: () => void run(goHome) },
-    { label: "Abrir pasta…", run: () => void run(openFolder) },
-    { label: "Salvar", run: () => void run(() => saveFile(false)) },
+    {
+      label: "Abrir pasta…",
+      shortcut: "⌘⇧O",
+      run: () => void run(openFolder),
+    },
+    {
+      label: "Salvar",
+      shortcut: "⌘S",
+      run: () => void run(() => saveFile(false)),
+    },
     {
       label: "Recolher todos os títulos",
       run: () => editor.view.dispatch(foldAll(editor.state, true)),
@@ -845,10 +867,12 @@ function App() {
         ["typography", "tipografia automática"],
       ] as [WritingMode, string][]
     ).map(([mode, name]) => ({
+      id: mode,
       label: `${writingModes(editor.state)[mode] ? "Desativar" : "Ativar"} ${name}`,
       run: () => toggleWritingMode(editor.view, mode),
     })),
     {
+      id: "spellcheck",
       label: spellcheckOn(editor.state)
         ? "Desativar corretor ortográfico"
         : "Ativar corretor ortográfico",
@@ -858,6 +882,7 @@ function App() {
         ),
     },
     {
+      id: "autosave",
       label: autosaveOn
         ? "Desativar salvamento automático"
         : "Ativar salvamento automático",
@@ -865,6 +890,7 @@ function App() {
     },
     {
       label: "Selecionar próxima ocorrência",
+      shortcut: "⌘D",
       run: () => selectNextOccurrence(editor.view),
     },
     ...(commentRoot !== null
@@ -878,7 +904,11 @@ function App() {
     ...(project !== null && project.tags.length > 0
       ? [{ label: "Filtrar por tag…", run: () => setTagPicker(true) }]
       : []),
-    { label: "Configurações…", run: () => setSettingsOpen(true) },
+    {
+      label: "Configurações…",
+      shortcut: "⌘,",
+      run: () => setSettingsOpen(true),
+    },
     ...(path !== null
       ? EXPORT_FORMATS.map(([name, format]) => ({
           label: `Exportar como ${name}…`,
@@ -889,10 +919,30 @@ function App() {
       ? [{ label: "Exportar o Livro inteiro…", run: () => setBookExport(true) }]
       : []),
     {
+      id: "sidebar",
       label: sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral",
+      shortcut: "⌘\\",
       run: () => setSidebarOpen((open) => !open),
     },
   ];
+
+  // Offered by the empty palette; each only when it applies.
+  const suggestedCommands = [
+    "Nova entrada de hoje",
+    "Buscar no projeto",
+    "focus",
+    "Definir meta deste documento…",
+    "Versões anteriores…",
+  ];
+
+  // Next to the open file when it is in the project, else at its root.
+  function createDocument(name: string) {
+    if (project === null) return;
+    const folder = within(path, project.root)
+      ? path.replace(/[\\/][^\\/]*$/, "")
+      : project.root;
+    sidebarActions.newFile(folder, name);
+  }
 
   // Captured on the window, before ProseMirror moves the cursor into the link.
   const onMouseDown = useEffectEvent((event: MouseEvent) => {
@@ -1119,6 +1169,7 @@ function App() {
             key={project.root}
             root={project.root}
             focus={projectSearch}
+            text={projectSearchText}
             openFile={path}
             dirty={dirty}
             open={(file, query, index) =>
@@ -1260,6 +1311,9 @@ function App() {
           entries={project?.entries ?? []}
           recent={project === null ? [] : recentFiles(project.root)}
           commands={paletteCommands}
+          suggested={suggestedCommands}
+          searchProject={project === null ? undefined : openProjectSearch}
+          createDocument={project === null ? undefined : createDocument}
           openFile={(file) => void run(() => openFromSidebar(file))}
           close={() => {
             setPaletteOpen(false);
