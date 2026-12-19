@@ -32,6 +32,8 @@ interface ProjectSearchProps {
   root: string;
   /** Changes on every Cmd+Shift+F so an open panel takes the focus back. */
   focus: number;
+  /** Fills the search box when given, with each new `focus`. */
+  text?: string;
   openFile: string | null;
   dirty: boolean;
   open: (path: string, query: SearchQuery, index: number) => void;
@@ -45,6 +47,7 @@ interface ProjectSearchProps {
 export function ProjectSearch({
   root,
   focus,
+  text: initialText,
   openFile,
   dirty,
   open,
@@ -52,7 +55,13 @@ export function ProjectSearch({
   run,
   close,
 }: ProjectSearchProps) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
+  // A new `focus` with a text (from the palette) replaces the query.
+  const [seeded, setSeeded] = useState(focus);
+  if (seeded !== focus) {
+    setSeeded(focus);
+    if (initialText !== undefined) setText(initialText);
+  }
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [showReplace, setShowReplace] = useState(false);

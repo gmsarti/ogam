@@ -7,15 +7,27 @@ import {
   ranked,
   type FileItem,
 } from "./fuzzy";
-import { CommandIcon, FileIcon, ImageIcon } from "./icons";
+import {
+  CommandIcon,
+  FileIcon,
+  ImageIcon,
+  PlusIcon,
+  SearchIcon,
+} from "./icons";
 
 /** Matches the sidebar's current file, so lists agree on what "selected" looks like. */
 export const SELECTED =
   "bg-accent/15 text-ink ring-1 ring-accent/40 ring-inset";
 
 /** The row's icon by what it opens. */
-export function ItemIcon({ kind }: { kind: FileItem["kind"] | "command" }) {
-  const Icon = { file: FileIcon, image: ImageIcon, command: CommandIcon }[kind];
+export function ItemIcon({ kind }: { kind: Row["kind"] }) {
+  const Icon = {
+    file: FileIcon,
+    image: ImageIcon,
+    command: CommandIcon,
+    search: SearchIcon,
+    create: PlusIcon,
+  }[kind];
   return <Icon className="size-3.5 text-muted" />;
 }
 
@@ -37,7 +49,34 @@ export function Highlight({ text, query }: { text: string; query: string }) {
 export interface PaletteCommand {
   label: string;
   run: () => void;
+  /** An existing shortcut, as shown to the user (⌘S). */
+  shortcut?: string;
+  /** Remembers the command in the recents when its label flips (Ativar/Desativar). */
+  id?: string;
 }
+
+const RECENT_COMMANDS = "ogam.recentCommands";
+
+// A corrupt entry yields no recents, never a crash.
+function recentCommands(): string[] {
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(RECENT_COMMANDS) ?? "[]",
+    );
+    return Array.isArray(saved)
+      ? saved.filter((key): key is string => typeof key === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberCommand(key: string) {
+  const recent = [key, ...recentCommands().filter((k) => k !== key)];
+  localStorage.setItem(RECENT_COMMANDS, JSON.stringify(recent.slice(0, 5)));
+}
+
+const commandKey = (command: PaletteCommand) => command.id ?? command.label;
 
 interface PaletteProps {
   root: string | null;
@@ -52,13 +91,24 @@ interface PaletteProps {
   group?: string;
   /** What Enter does, in the footer. */
   action?: string;
+  /**
+   * Commands (by id or label) offered when the query is empty. Given, the
+   * empty palette also lists the recently run commands and remembers them.
+   */
+  suggested?: string[];
+  /** Offered for the typed query, after the results. */
+  searchProject?: (query: string) => void;
+  createDocument?: (name: string) => void;
 }
 
 interface Row {
   group: string;
-  kind: FileItem["kind"] | "command";
+  kind: FileItem["kind"] | "command" | "search" | "create";
   label: string;
   detail?: string;
+  shortcut?: string;
+  /** Commands only: the key it is remembered by. */
+  key?: string;
   run: () => void;
 }
 
@@ -72,11 +122,18 @@ export function Palette({
   placeholder = "Buscar arquivos ou comandos…",
   group = "Comandos",
   action = "Abrir",
+  suggested,
+  searchProject,
+  createDocument,
 }: PaletteProps) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
 
-  const all = root === null ? [] : files(entries, root);
+  // ">" lists only the commands.
+  const commandsOnly = query.startsWith(">");
+  const term = (commandsOnly ? query.slice(1) : query).trim();
+
+  const all = root === null || commandsOnly ? [] : files(entries, root);
   const fileRow =
     (group: string) =>
     (file: FileItem): Row => ({
@@ -86,26 +143,66 @@ export function Palette({
       detail: file.folder,
       run: () => openFile(file.path),
     });
-  const recentFiles = recent.flatMap((path) =>
-    all.filter((file) => file.path === path),
-  );
-  const fileRows =
-    query.trim() === ""
-      ? [
-          ...recentFiles.map(fileRow("Recentes")),
-          ...all
-            .filter((file) => !recentFiles.includes(file))
-            .map(fileRow("Arquivos")),
-        ]
-      : ranked(all, (f) =>
-          fuzzyScore(query, f.name, `${f.folder}/${f.name}`),
-        ).map(fileRow("Arquivos"));
-  const rows: Row[] = [
-    ...fileRows,
-    ...ranked(commands, (c) => fuzzyScore(query, c.label, c.label)).map(
-      (c): Row => ({ group, kind: "command", label: c.label, run: c.run }),
-    ),
-  ];
+  const commandRow =
+    (group: string) =>
+    (command: PaletteCommand): Row => ({
+      group,
+      kind: "command",
+      label: command.label,
+      shortcut: command.shortcut,
+      key: commandKey(command),
+      run: command.run,
+    });
+  const byKey = (keys: string[]) =>
+    keys.flatMap((key) => commands.filter((c) => commandKey(c) === key));
+
+  let rows: Row[];
+  if (term === "") {
+    const recentFiles = recent.flatMap((path) =>
+      all.filter((file) => file.path === path),
+    );
+    const recentRun =
+      suggested === undefined ? [] : byKey(recentCommands()).slice(0, 3);
+    const offered = byKey(suggested ?? [])
+      .filter((c) => !recentRun.includes(c))
+      .slice(0, 4);
+    rows = [
+      ...recentFiles.map(fileRow("Recentes")),
+      ...recentRun.map(commandRow("Comandos recentes")),
+      ...offered.map(commandRow("Sugeridos")),
+      ...all
+        .filter((file) => !recentFiles.includes(file))
+        .map(fileRow("Arquivos")),
+      ...commands
+        .filter((c) => !recentRun.includes(c) && !offered.includes(c))
+        .map(commandRow(group)),
+    ];
+  } else {
+    rows = [
+      ...ranked(all, (f) =>
+        fuzzyScore(term, f.name, `${f.folder}/${f.name}`),
+      ).map(fileRow("Arquivos")),
+      ...ranked(commands, (c) => fuzzyScore(term, c.label, c.label)).map(
+        commandRow(group),
+      ),
+    ];
+    if (!commandsOnly && searchProject !== undefined)
+      rows.push({
+        group: "No projeto",
+        kind: "search",
+        label: `Buscar “${term}” no projeto`,
+        shortcut: "⌘⇧F",
+        run: () => searchProject(term),
+      });
+    const exists = all.some((f) => f.name.toLowerCase() === term.toLowerCase());
+    if (!commandsOnly && !exists && createDocument !== undefined)
+      rows.push({
+        group: "No projeto",
+        kind: "create",
+        label: `Criar documento “${term}”`,
+        run: () => createDocument(term),
+      });
+  }
   const active = Math.min(selected, rows.length - 1);
 
   useEffect(() => {
@@ -117,6 +214,8 @@ export function Palette({
 
   function choose(row: Row | undefined) {
     if (row === undefined) return;
+    if (suggested !== undefined && row.key !== undefined)
+      rememberCommand(row.key);
     close();
     row.run();
   }
@@ -185,6 +284,10 @@ export function Palette({
                 id={`palette-option-${i}`}
                 role="option"
                 aria-selected={i === active}
+                aria-keyshortcuts={row.shortcut
+                  ?.replace("⌘", "Meta+")
+                  .replace("⇧", "Shift+")
+                  .replace("⌥", "Alt+")}
                 onMouseMove={() => setSelected(i)}
                 onClick={() => choose(row)}
                 className={`flex cursor-default items-center gap-2.5 rounded px-3 py-1.5 ${i === active ? SELECTED : ""}`}
@@ -192,18 +295,27 @@ export function Palette({
                 <ItemIcon kind={row.kind} />
                 <div className="min-w-0">
                   <div className="text-ink">
-                    <Highlight text={row.label} query={query} />
+                    <Highlight text={row.label} query={term} />
                   </div>
                   {row.detail && (
                     <div className="text-xs text-muted">{row.detail}</div>
                   )}
                 </div>
+                {row.shortcut !== undefined && (
+                  <kbd
+                    aria-hidden="true"
+                    className="ml-auto shrink-0 rounded bg-line px-1.5 font-sans text-[11px] text-muted"
+                  >
+                    {row.shortcut}
+                  </kbd>
+                )}
               </li>
             </Fragment>
           ))}
         </ul>
         <div className="border-t border-line px-4 py-2 text-xs text-muted">
-          ↑↓ Navegar · ↵ {action} · Esc Fechar
+          ↑↓ Navegar · ↵ {action}
+          {suggested !== undefined && " · > Só comandos"} · Esc Fechar
         </div>
       </div>
     </div>
