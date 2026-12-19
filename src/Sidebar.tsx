@@ -486,7 +486,13 @@ export function Sidebar({
                       {section?.kind === "diario" && (
                         <IconButton
                           label={`Entrada de hoje em ${entry.name}`}
-                          title="Entrada de hoje"
+                          // ⌘⇧D opens today's entry in the first Diário only (App.tsx).
+                          title={
+                            section ===
+                            sections.find((s) => s.kind === "diario")
+                              ? "Entrada de hoje (⌘⇧D)"
+                              : "Entrada de hoje"
+                          }
                           onClick={(event) => {
                             event.preventDefault();
                             actions.dailyNote(entry.name);
@@ -576,9 +582,12 @@ export function Sidebar({
                   type="button"
                   aria-pressed={t.key === active?.key}
                   onClick={() => setTag(t.key === active?.key ? null : t.key)}
-                  className="rounded px-1.5 py-0.5 text-xs text-ink/85 hover:bg-line aria-pressed:bg-accent/15 aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-accent/40"
+                  className="group rounded px-1.5 py-0.5 text-xs text-ink/85 hover:bg-line aria-pressed:bg-accent/15 aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-accent/40"
                 >
-                  #{t.name} <span className="text-muted">{t.files.length}</span>
+                  #{t.name}{" "}
+                  <span className="text-muted group-aria-pressed:text-ink">
+                    {t.files.length}
+                  </span>
                 </button>
               </li>
             ))}
