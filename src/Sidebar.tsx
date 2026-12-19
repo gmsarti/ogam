@@ -25,7 +25,7 @@ const SECTION_KINDS: Record<SectionKind, { label: string; folder: string }> = {
 };
 
 export interface SidebarActions {
-  open: (path: string) => void;
+  open: (path: string, inNewTab?: boolean) => void;
   newFile: (folder: string, name: string) => void;
   newFolder: (folder: string, name: string) => void;
   rename: (path: string, name: string) => void;
@@ -433,7 +433,9 @@ export function Sidebar({
                   <>
                     <button
                       type="button"
-                      onClick={() => actions.open(entry.path)}
+                      onClick={(event) =>
+                        actions.open(entry.path, event.metaKey || event.ctrlKey)
+                      }
                       onContextMenu={menu}
                       aria-current={entry.path === current ? "page" : undefined}
                       className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-ink/85 hover:bg-line aria-[current=page]:bg-accent/15 aria-[current=page]:text-ink aria-[current=page]:ring-1 aria-[current=page]:ring-accent/40"

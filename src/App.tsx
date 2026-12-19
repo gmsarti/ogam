@@ -50,11 +50,13 @@ import { foldAll } from "./folds";
 import { setImageContext } from "./images";
 import { insertDiagram } from "./mermaid";
 import {
+  CloseIcon,
   FileIcon,
   LinkIcon,
   Logo,
   MarginIcon,
   OutlineIcon,
+  PlusIcon,
   SidebarIcon,
 } from "./icons";
 import { LinkSuggest } from "./LinkSuggest";
@@ -74,6 +76,8 @@ import {
 } from "./recent-projects";
 import { findMatches, setSearch, type SearchQuery } from "./search";
 import { closeHistory } from "@tiptap/pm/history";
+import type { EditorState } from "@tiptap/pm/state";
+import { savedTabs, saveTabs, stepTab, type Tab } from "./tabs";
 import { StatusBar } from "./StatusBar";
 import { saveStatus, type SaveState } from "./save-status";
 import { Versions } from "./Versions";
@@ -164,6 +168,14 @@ async function loadProject(root: string): Promise<Project> {
   return { root, sections, entries, tags: tagList(fileTags) };
 }
 
+// A hidden tab: its editor state, scroll and what it was last saved as.
+interface Parked {
+  state: EditorState;
+  scroll: number;
+  saved: string;
+  disk: string | null;
+}
+
 function App() {
   const [path, setPathState] = useState<string | null>(null);
   // The file the editor's text belongs to, changed in the same step as the text:
@@ -173,6 +185,26 @@ function App() {
   function setPath(next: string | null) {
     docPath.current = next;
     setPathState(next);
+    const id = activeTab.current;
+    if (id !== null)
+      updateTabs(
+        tabsRef.current.map((t) => (t.id === id ? { ...t, path: next } : t)),
+      );
+  }
+  // One editor shows the active tab; the others keep its state (undo, cursor) while hidden.
+  const [tabs, setTabs] = useState<{ list: Tab[]; active: number | null }>({
+    list: [],
+    active: null,
+  });
+  // Read by async flows, which must not act on a render's stale list.
+  const tabsRef = useRef<Tab[]>([]);
+  const activeTab = useRef<number | null>(null);
+  const nextTab = useRef(1);
+  const parked = useRef(new Map<number, Parked>());
+  const scroller = useRef<HTMLElement>(null);
+  function updateTabs(next: Tab[]) {
+    tabsRef.current = next;
+    setTabs({ list: next, active: activeTab.current });
   }
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -257,15 +289,18 @@ function App() {
   }
 
   async function openFile() {
-    if (!(await confirmDiscard())) return;
     const picked = await pickMarkdownFile();
-    if (picked === null) return;
-    await load(picked);
+    if (picked !== null) await openFromSidebar(picked);
   }
 
-  async function openFromSidebar(picked: string) {
-    if (picked === path || !(await confirmDiscard())) return;
-    await load(picked);
+  /** Opens a file in the active tab, or in a new one; a file already open in a tab switches to it. */
+  async function openFromSidebar(picked: string, inNewTab = false) {
+    const open = tabsRef.current.find((t) => t.path === picked);
+    if (open !== undefined) return switchTab(open.id);
+    if (!(await confirmDiscard())) return;
+    const content = await readMarkdown(picked);
+    if (inNewTab) park();
+    show(picked, content);
   }
 
   function showProject(opened: Project) {
@@ -283,7 +318,7 @@ function App() {
     showProject(await loadProject(root));
   }
 
-  /** Opens a project with its last document, or its home page; `openProject` only refreshes it. */
+  /** Opens a project with its last tabs, or its home page; `openProject` only refreshes it. */
   async function enterProject(root: string) {
     if (within(docPath.current, root)) return openProject(root);
     if (!(await confirmDiscard())) return;
@@ -292,12 +327,31 @@ function App() {
 
   async function reopen(opened: Project) {
     const root = opened.root;
+    // Read first: the tabs saved for this project change as soon as it shows.
+    const saved = savedTabs(root);
     showProject(opened);
+    closeTabs();
     const existing = files(opened.entries, root).map((f) => f.path);
-    const last = recentFiles(root).find((f) => existing.includes(f));
+    const kept = saved.paths.filter((f) => existing.includes(f));
+    const last =
+      saved.active !== null && kept.includes(saved.active)
+        ? saved.active
+        : recentFiles(root).find((f) => existing.includes(f));
     if (last === undefined) return clearEditor();
-    // An unreadable last document leaves the project open on its home page.
-    await load(last, opened).catch(clearEditor);
+    try {
+      await load(last, opened);
+    } catch {
+      // An unreadable last document leaves the project open on its home page.
+      return clearEditor();
+    }
+    const current = tabsRef.current.find((t) => t.id === activeTab.current);
+    if (current === undefined || !kept.includes(last)) return;
+    // The others come back unread; each loads when switched to.
+    updateTabs(
+      kept.map((f) =>
+        f === last ? current : { id: nextTab.current++, path: f },
+      ),
+    );
   }
 
   // A recent project that fails to open (moved, deleted) leaves the list.
@@ -318,7 +372,7 @@ function App() {
     if (project === null || target === undefined) return;
     if (!(await confirmDiscard())) return;
     const note = await createDailyNote(project.root, target, today());
-    await load(note);
+    await openFromSidebar(note);
     await openProject(project.root);
   }
 
@@ -333,22 +387,36 @@ function App() {
     if (picked !== null) await enterProject(picked);
   }
 
+  /** Replaces the text without an undo step: Cmd+Z must not bring back another file's text. */
+  function replaceText(markdown: string) {
+    editor
+      .chain()
+      .command(({ tr }) => {
+        tr.setMeta("addToHistory", false);
+        return true;
+      })
+      .setContent(markdown, { contentType: "markdown", emitUpdate: false })
+      .run();
+  }
+
   // `opened` for a project shown in this same step, before the `project` state catches up.
   async function load(picked: string, opened: Project | null = project) {
-    const content = await readMarkdown(picked);
+    show(picked, await readMarkdown(picked), opened);
+  }
+
+  /** Shows a file's text in the active tab, or in a new tab when none is active. */
+  function show(picked: string, content: string, opened = project) {
     // Before the content, so its images resolve from the new file.
     setImageContext(
       opened !== null && within(picked, opened.root) ? opened.root : null,
       picked,
     );
-    editor.commands.setContent(fromMarkdownFile(content), {
-      contentType: "markdown",
-      emitUpdate: false,
-    });
+    replaceText(fromMarkdownFile(content));
     savedMarkdown.current = toMarkdownFile(editor);
     diskText.current = content;
     dropRecovery();
     setPath(picked);
+    ensureTab();
     setDirty(false);
     setSaveState("idle");
     setDraft(null);
@@ -357,19 +425,132 @@ function App() {
       rememberFile(opened.root, picked);
   }
 
-  function clearEditor() {
-    editor.commands.clearContent(false);
+  /** An empty untitled document in the active tab. */
+  function blankEditor() {
+    replaceText("");
     savedMarkdown.current = toMarkdownFile(editor);
     diskText.current = null;
     dropRecovery();
     setPath(null);
     setDirty(false);
     setDraft(null);
+  }
+
+  function clearEditor() {
+    blankEditor();
+    closeTabs();
     // Back to the start screen, or the project's home page.
     setPastStart(false);
   }
 
-  // Closes the document and the project (asking about unsaved changes).
+  function ensureTab() {
+    if (activeTab.current !== null) return;
+    activeTab.current = nextTab.current++;
+    updateTabs([
+      ...tabsRef.current,
+      { id: activeTab.current, path: docPath.current },
+    ]);
+  }
+
+  function closeTabs() {
+    parked.current.clear();
+    activeTab.current = null;
+    updateTabs([]);
+  }
+
+  /** Hides the active tab, already saved by `confirmDiscard`; the next text shown opens a new tab. */
+  function park() {
+    const id = activeTab.current;
+    if (id === null) return;
+    activeTab.current = null;
+    // Edits the user chose to discard are not kept: the tab reopens from disk.
+    if (toMarkdownFile(editor) !== savedMarkdown.current) return;
+    parked.current.set(id, {
+      state: editor.state,
+      scroll: scroller.current?.scrollTop ?? 0,
+      saved: savedMarkdown.current,
+      disk: diskText.current,
+    });
+  }
+
+  /** Shows another tab; `closing` closes the active one instead of hiding it. */
+  async function switchTab(id: number, closing = false) {
+    const from = activeTab.current;
+    const tab = tabsRef.current.find((t) => t.id === id);
+    if (tab === undefined || id === from) return;
+    if (!(await confirmDiscard())) return;
+    let content: string | null = null;
+    if (tab.path !== null) {
+      try {
+        content = await readMarkdown(tab.path);
+      } catch {
+        // shortcut: any read error counts as removed or renamed, upgrade when errors carry a code
+        parked.current.delete(id);
+        updateTabs(tabsRef.current.filter((t) => t.id !== id));
+        await message("O arquivo foi removido ou renomeado fora do Ogam.", {
+          title: "Ogam",
+          kind: "warning",
+        });
+        return;
+      }
+    }
+    if (closing) {
+      activeTab.current = null;
+      parked.current.delete(from ?? -1);
+      updateTabs(tabsRef.current.filter((t) => t.id !== from));
+    } else park();
+    activeTab.current = id;
+    const kept = parked.current.get(id);
+    parked.current.delete(id);
+    // Changed outside the Ogam while hidden (or never shown): read afresh.
+    if (tab.path !== null && content !== null && kept?.disk !== content)
+      return show(tab.path, content);
+    if (kept === undefined) {
+      blankEditor();
+      setPastStart(true);
+      return;
+    }
+    setImageContext(
+      project !== null && within(tab.path, project.root) ? project.root : null,
+      tab.path,
+    );
+    editor.view.updateState(kept.state);
+    // An empty step, so the panels and menus that follow the editor redraw.
+    editor.view.dispatch(editor.state.tr);
+    savedMarkdown.current = kept.saved;
+    diskText.current = kept.disk;
+    setPath(tab.path);
+    setDirty(false);
+    setSaveState("idle");
+    setDraft(null);
+    setPastStart(true);
+    if (scroller.current !== null) scroller.current.scrollTop = kept.scroll;
+  }
+
+  async function closeTab(id: number) {
+    const list = tabsRef.current;
+    const at = list.findIndex((t) => t.id === id);
+    if (at < 0) return;
+    if (id !== activeTab.current) {
+      parked.current.delete(id);
+      updateTabs(list.filter((t) => t.id !== id));
+      return;
+    }
+    const next = list[at + 1] ?? list[at - 1];
+    if (next !== undefined) return switchTab(next.id, true);
+    if (!(await confirmDiscard())) return;
+    clearEditor();
+  }
+
+  async function newTab() {
+    if (!(await confirmDiscard())) return;
+    park();
+    blankEditor();
+    ensureTab();
+    setPastStart(true);
+  }
+
+  // Closes the documents and the project (asking about unsaved changes).
   async function goHome() {
     if (!(await confirmDiscard())) return;
     clearEditor();
@@ -380,8 +561,21 @@ function App() {
 
   async function newFile() {
     if (!(await confirmDiscard())) return;
-    clearEditor();
+    blankEditor();
+    ensureTab();
     setPastStart(true);
+  }
+
+  /** Follows a rename or move of `from` (a file or folder) in every tab. */
+  function retarget(from: string, to: string) {
+    const moved = (p: string) => to + p.slice(from.length);
+    updateTabs(
+      tabsRef.current.map((t) =>
+        within(t.path, from) ? { ...t, path: moved(t.path) } : t,
+      ),
+    );
+    const open = docPath.current;
+    if (within(open, from)) setPath(moved(open));
   }
 
   // Each action changes the disk through Rust, then reloads the tree.
@@ -400,7 +594,8 @@ function App() {
   }
 
   const sidebarActions: SidebarActions = {
-    open: (picked) => void run(() => openFromSidebar(picked)),
+    open: (picked, inNewTab) =>
+      void run(() => openFromSidebar(picked, inNewTab)),
     dailyNote: (folder) => void run(() => openDailyNote(folder)),
     reveal: (target) => void run(() => revealItemInDir(target)),
     viewImage: (target) => setViewedImage(target),
@@ -437,15 +632,11 @@ function App() {
         ))
       )
         return;
-      const renamed = await renameEntry(root, target, name);
       // Keep editing the open file under its new path; unsaved edits stay.
-      const open = docPath.current;
-      if (within(open, target)) setPath(renamed + open.slice(target.length));
+      retarget(target, await renameEntry(root, target, name));
     }),
     move: projectAction(async (root, target: string, folder: string) => {
-      const moved = await moveEntry(root, target, folder);
-      const open = docPath.current;
-      if (within(open, target)) setPath(moved + open.slice(target.length));
+      retarget(target, await moveEntry(root, target, folder));
     }),
     setOrder: projectAction((root, folder: string, order: string[]) =>
       setOrder(root, folder, order),
@@ -461,7 +652,20 @@ function App() {
       );
       if (!confirmed) return;
       await trashEntry(root, entry.path);
-      if (opened) clearEditor();
+      parked.current.forEach((_, id) => {
+        const tab = tabsRef.current.find((t) => t.id === id);
+        if (within(tab?.path ?? null, entry.path)) parked.current.delete(id);
+      });
+      updateTabs(
+        tabsRef.current.filter(
+          (t) => t.id === activeTab.current || !within(t.path, entry.path),
+        ),
+      );
+      if (!opened) return;
+      // Counted as saved, so closing the tab does not write the file back.
+      savedMarkdown.current = toMarkdownFile(editor);
+      if (activeTab.current === null) clearEditor();
+      else await closeTab(activeTab.current);
     }),
   };
 
@@ -536,9 +740,10 @@ function App() {
 
   // Opens a project search result and selects it with the in-file search.
   async function openMatch(file: string, query: SearchQuery, index: number) {
-    if (file !== path) {
-      if (!(await confirmDiscard())) return;
-      await load(file);
+    if (file !== docPath.current) {
+      await openFromSidebar(file);
+      // Unsaved changes kept: the other file did not open.
+      if (docPath.current !== file) return;
     }
     const matches = findMatches(editor.state.doc, query);
     // shortcut: the n-th match of the raw file is taken as the n-th in the editor; they differ when the query also hits Markdown syntax (a link URL, say), upgrade by mapping source lines to editor positions
@@ -576,6 +781,8 @@ function App() {
     const content = toMarkdownFile(editor);
     await writeFile(target, content);
     setPath(target);
+    // Saving the start screen's untitled text makes it a tab.
+    ensureTab();
     // Edits typed while the write was in flight keep the document dirty.
     setDirty(toMarkdownFile(editor) !== content);
     if (project !== null) await openProject(project.root);
@@ -706,14 +913,13 @@ function App() {
       dropRecovery();
       return;
     }
-    editor.commands.setContent(fromMarkdownFile(found.content), {
-      contentType: "markdown",
-      emitUpdate: false,
-    });
+    replaceText(fromMarkdownFile(found.content));
     // Matches no text: dirty until saved, to its original path if it had one.
     savedMarkdown.current = "";
     diskText.current = null;
     setPath(found.path);
+    // shortcut: a reopened tab of the same file is not merged with this one, upgrade if it confuses
+    ensureTab();
     setDirty(true);
     setDraft(null);
     setPastStart(true);
@@ -729,6 +935,33 @@ function App() {
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey)) return;
+    // Ctrl+Tab and Cmd+Shift+[ / ] step through the tabs; Cmd+1–8 pick one, Cmd+9 the last.
+    const step =
+      event.ctrlKey && event.key === "Tab"
+        ? event.shiftKey
+          ? -1
+          : 1
+        : event.metaKey && event.shiftKey && event.code === "BracketLeft"
+          ? -1
+          : event.metaKey && event.shiftKey && event.code === "BracketRight"
+            ? 1
+            : 0;
+    const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
+    const target =
+      step !== 0
+        ? stepTab(tabsRef.current, activeTab.current, step)
+        : digit !== undefined && !event.shiftKey && !event.altKey
+          ? digit === "9"
+            ? tabsRef.current[tabsRef.current.length - 1]
+            : tabsRef.current[Number(digit) - 1]
+          : undefined;
+    if (step !== 0 || (digit !== undefined && !event.shiftKey && !event.altKey))
+      event.preventDefault();
+    if (target !== undefined) void run(() => switchTab(target.id));
+    if (event.code === "KeyT" && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      void run(newTab);
+    }
     // By code: with Option held, macOS reports "µ" as the key.
     if (event.altKey && event.code === "KeyM") {
       event.preventDefault();
@@ -838,6 +1071,16 @@ function App() {
         ]
       : []),
     { label: "Novo documento", shortcut: "⌘N", run: () => void run(newFile) },
+    { label: "Nova aba", shortcut: "⌘T", run: () => void run(newTab) },
+    ...(tabs.active !== null
+      ? [
+          {
+            label: "Fechar aba",
+            shortcut: "⌘W",
+            run: () => void run(() => closeTab(tabs.active ?? -1)),
+          },
+        ]
+      : []),
     { label: "Ir para a página inicial", run: () => void run(goHome) },
     {
       label: "Abrir pasta…",
@@ -1008,6 +1251,16 @@ function App() {
     };
   }, [editor]);
 
+  // Titled tabs inside the project come back with it.
+  useEffect(() => {
+    if (project === null) return;
+    saveTabs(
+      project.root,
+      tabs.list.filter((t) => within(t.path, project.root)),
+      within(path, project.root) ? path : null,
+    );
+  }, [project, tabs, path]);
+
   const watched = project?.root ?? path;
   useEffect(() => {
     // Replaces the previous watch; nothing is lost if it fails, changes just go unnoticed.
@@ -1041,7 +1294,20 @@ function App() {
   }, []);
 
   const onAppMenu = useEffectEvent(
-    (action: "new" | "open" | "folder" | "save" | "save-as") => {
+    (
+      action:
+        | "new"
+        | "open"
+        | "folder"
+        | "save"
+        | "save-as"
+        | "close-tab"
+        | "close-window",
+    ) => {
+      if (action === "close-tab" && activeTab.current !== null)
+        void run(() => closeTab(activeTab.current ?? -1));
+      // Through the close request, which asks about unsaved changes.
+      if (action === "close-window") void run(() => getCurrentWindow().close());
       if (action === "new") void run(newFile);
       if (action === "open") void run(openFile);
       if (action === "folder") void run(openFolder);
@@ -1051,7 +1317,8 @@ function App() {
   );
 
   useEffect(() => {
-    // Shortcuts stay in onKeyDown; the menu only lists the actions.
+    // Shortcuts stay in onKeyDown; the menu only lists the actions, except Cmd+W:
+    // the menu takes it before the page sees it.
     setAppMenu([
       { text: "Novo documento", action: () => onAppMenu("new") },
       { text: "Abrir…", action: () => onAppMenu("open") },
@@ -1059,6 +1326,17 @@ function App() {
       "separator",
       { text: "Salvar", action: () => onAppMenu("save") },
       { text: "Salvar como…", action: () => onAppMenu("save-as") },
+      "separator",
+      {
+        text: "Fechar aba",
+        accelerator: "CmdOrCtrl+W",
+        action: () => onAppMenu("close-tab"),
+      },
+      {
+        text: "Fechar janela",
+        accelerator: "CmdOrCtrl+Shift+W",
+        action: () => onAppMenu("close-window"),
+      },
     ]).catch((err: unknown) => {
       // The default menu stays; nothing is lost.
       console.error("app menu", err);
@@ -1116,19 +1394,61 @@ function App() {
           data-tauri-drag-region
           className="flex h-full min-w-0 flex-1 items-center gap-3 px-3"
         >
-          {!showWelcome && (path !== null || dirty) && (
-            <span className="flex min-w-0 items-center gap-2 rounded-md bg-line/60 px-2.5 py-1">
-              <FileIcon className="size-3.5 text-muted" />
-              <span className="truncate">{fileName(path)}</span>
-              {unsavedDot && (
-                <span
-                  aria-label="Alterações não salvas"
-                  className="text-accent"
-                >
-                  ●
-                </span>
-              )}
-            </span>
+          {!blank && tabs.list.length > 0 && (
+            <div
+              role="tablist"
+              aria-label="Abas"
+              className="flex min-w-0 items-center gap-1 overflow-x-auto"
+            >
+              {tabs.list.map((tab) => {
+                const active = tab.id === tabs.active;
+                const name = fileName(tab.path);
+                return (
+                  <div
+                    key={tab.id}
+                    className={`group flex max-w-48 min-w-0 shrink-0 items-center gap-1 rounded-md py-1 pr-1 pl-2.5 ${active ? "bg-line/60" : "text-muted hover:bg-line/40"}`}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={tab.path ?? name}
+                      onClick={() => void run(() => switchTab(tab.id))}
+                      className="flex min-w-0 items-center gap-2"
+                    >
+                      <FileIcon className="size-3.5 text-muted" />
+                      <span className="truncate">{name}</span>
+                      {active && unsavedDot && (
+                        <span
+                          aria-label="Alterações não salvas"
+                          className="text-accent"
+                        >
+                          ●
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Fechar ${name}`}
+                      title="Fechar aba (⌘W)"
+                      onClick={() => void run(() => closeTab(tab.id))}
+                      className={`rounded p-0.5 text-muted hover:bg-line hover:text-ink ${active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+                    >
+                      <CloseIcon className="size-3" />
+                    </button>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                aria-label="Nova aba"
+                title="Nova aba (⌘T)"
+                onClick={() => void run(newTab)}
+                className={iconButton}
+              >
+                <PlusIcon className="size-3.5" />
+              </button>
+            </div>
           )}
           {!blank && (
             <button
@@ -1238,7 +1558,11 @@ function App() {
           </div>
         )}
         {/* Hidden, not unmounted: the editor keeps its state behind the start screen. */}
-        <main hidden={blank} className="relative flex-1 overflow-y-auto">
+        <main
+          ref={scroller}
+          hidden={blank}
+          className="relative flex-1 overflow-y-auto"
+        >
           {find !== null && (
             // h-0: the bar floats over the text instead of pushing it down.
             <div className="sticky top-3 z-20 flex h-0 items-start justify-end px-4">

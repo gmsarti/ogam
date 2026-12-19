@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import * as documents from "./documents";
 import { ask, message } from "@tauri-apps/plugin-dialog";
-import { showMenu, type MenuEntry } from "./context-menu";
+import { setAppMenu, showMenu, type MenuEntry } from "./context-menu";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { fireEvent } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
@@ -149,10 +149,8 @@ test("New clears the document and forgets the file path", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("heading", { name: "Capítulo" })).toBeNull(),
   );
-  // Empty and untitled: no tab and no save status until something is typed.
-  expect(
-    within(screen.getByRole("banner")).queryByText("Sem título"),
-  ).toBeNull();
+  // Empty and untitled: its tab, but no save status until something is typed.
+  expect(screen.getByRole("tab", { name: "Sem título" })).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() => expect(docs.pickSavePath).toHaveBeenCalled());
@@ -2203,4 +2201,132 @@ test("images in the sidebar open in a viewer, not in the editor", async () => {
   expect(vi.mocked(revealItemInDir)).toHaveBeenCalledWith("/livro/foto.png");
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "foto.png" })).toBeNull();
+});
+
+function chooseAppMenu(text: string) {
+  const calls = vi.mocked(setAppMenu).mock.calls;
+  const entry = calls[calls.length - 1][0].find(
+    (e) => e !== "separator" && e.text === text,
+  );
+  if (entry === undefined || entry === "separator" || "items" in entry)
+    throw new Error(`menu item not found: ${text}`);
+  act(() => entry.action());
+}
+
+test("Cmd+click opens a file in a new tab; each tab keeps its text and undo", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockImplementation((p) =>
+    Promise.resolve(p.endsWith("um.md") ? "Um\n" : "Ideias\n"),
+  );
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Um");
+  await typeAtEnd(user, " mais");
+
+  await user.keyboard("{Meta>}");
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await user.keyboard("{/Meta}");
+  await screen.findByText("Ideias");
+  // Leaving a tab saves it.
+  expect(docs.writeMarkdown).toHaveBeenCalledWith(
+    "/livro/capitulos/um.md",
+    "Um mais\n",
+  );
+  const tabs = screen.getByRole("tablist", { name: "Abas" });
+  expect(
+    within(tabs)
+      .getAllByRole("tab")
+      .map((t) => t.textContent),
+  ).toEqual(["um.md", "ideias.md"]);
+
+  // A plain click on an open file goes to its tab instead of opening it twice.
+  docs.readMarkdown.mockResolvedValue("Um mais\n");
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Um mais");
+  expect(within(tabs).getAllByRole("tab")).toHaveLength(2);
+  expect(
+    within(tabs)
+      .getByRole("tab", { name: "um.md" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  // The typing is still in this tab's undo history.
+  const dom = screen.getByRole("textbox", { name: "Editor" });
+  act(() => {
+    (dom as HTMLElement & { editor: Editor }).editor.commands.undo();
+  });
+  expect(screen.getByText("Um")).toBeTruthy();
+});
+
+test("Ctrl+Tab and Cmd+1 switch tabs; Cmd+T opens an empty one", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockImplementation((p) =>
+    Promise.resolve(p.endsWith("um.md") ? "Um\n" : "Ideias\n"),
+  );
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Um");
+  await user.keyboard("{Meta>}t{/Meta}");
+  await screen.findByRole("tab", { name: "Sem título" });
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByText("Ideias");
+  const names = () => screen.getAllByRole("tab").map((t) => t.textContent);
+  // The new tab's untitled document was replaced by the file.
+  expect(names()).toEqual(["um.md", "ideias.md"]);
+
+  await user.keyboard("{Control>}{Tab}{/Control}");
+  await screen.findByText("Um");
+  await user.keyboard("{Meta>}2{/Meta}");
+  await screen.findByText("Ideias");
+});
+
+test("Fechar aba shows the next tab; closing the last goes to the project home", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockImplementation((p) =>
+    Promise.resolve(p.endsWith("um.md") ? "Um\n" : "Ideias\n"),
+  );
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Um");
+  await user.keyboard("{Meta>}");
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await user.keyboard("{/Meta}");
+  await screen.findByText("Ideias");
+
+  // The tab's own close button, on a tab in the background.
+  await user.click(screen.getByRole("button", { name: "Fechar um.md" }));
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    "ideias.md",
+  ]);
+  expect(screen.getByText("Ideias")).toBeTruthy();
+
+  chooseAppMenu("Fechar aba");
+  await waitFor(() => expect(screen.queryByRole("tab")).toBeNull());
+  // The editor is hidden behind the project's home page.
+  expect(screen.queryByRole("textbox", { name: "Editor" })).toBeNull();
+});
+
+test("a project reopens with its tabs, the active one shown", async () => {
+  localStorage.setItem("ogam.lastProject", "/livro");
+  localStorage.setItem(
+    "ogam.tabs:/livro",
+    JSON.stringify({
+      paths: ["/livro/capitulos/um.md", "/livro/sumiu.md", "/livro/ideias.md"],
+      active: "/livro/ideias.md",
+    }),
+  );
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.readMarkdown.mockImplementation((p) =>
+    Promise.resolve(p.endsWith("um.md") ? "Um\n" : "Ideias\n"),
+  );
+  render(<App />);
+
+  await screen.findByText("Ideias");
+  // A file that no longer exists does not come back.
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    "um.md",
+    "ideias.md",
+  ]);
+  expect(docs.readMarkdown).not.toHaveBeenCalledWith("/livro/capitulos/um.md");
+  await userEvent.click(screen.getByRole("tab", { name: "um.md" }));
+  await screen.findByText("Um");
 });
