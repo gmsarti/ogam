@@ -83,6 +83,7 @@ import { documentGoal, setDocumentGoal } from "./goals";
 import { SettingsDialog } from "./SettingsDialog";
 import { updateSettings, useSettings } from "./settings";
 import { Welcome } from "./Welcome";
+import { WikiLinkPreview } from "./WikiLinkPreview";
 import {
   toggleWritingMode,
   writingModes,
@@ -746,6 +747,10 @@ function App() {
       event.preventDefault();
       setPaletteOpen(true);
     }
+    if (event.code === "Enter" && event.shiftKey) {
+      event.preventDefault();
+      toggleWritingMode(editor.view, "focus");
+    }
     if (key === "\\") {
       event.preventDefault();
       setSidebarOpen((open) => !open);
@@ -1219,6 +1224,13 @@ function App() {
               entries={project.entries}
             />
           )}
+          <WikiLinkPreview
+            editor={editor}
+            resolve={(name) => {
+              const targets = linkTargets();
+              return targets === null ? null : resolveLink(targets, name);
+            }}
+          />
           <FormattingMenu
             editor={editor}
             onComment={commentRoot === null ? undefined : startComment}
@@ -1232,6 +1244,13 @@ function App() {
           save={save}
           saveAs={() => void run(() => saveFile(true))}
           dailyGoal={daily}
+          toggleFocus={() => toggleWritingMode(editor.view, "focus")}
+          setGoal={setGoalPrompt}
+          openVersions={
+            commentRoot !== null && path !== null
+              ? () => setVersionsOpen(true)
+              : undefined
+          }
         />
       )}
       {viewedImage !== null && project !== null && (

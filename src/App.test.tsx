@@ -1373,6 +1373,30 @@ test("Cmd+click on a [[link]] opens its file or offers to create it", async () =
   expect(docs.createFile).toHaveBeenCalledWith("/livro", "/livro", "Novo");
 });
 
+test("hovering a [[link]] previews its file and tells how to open it", async () => {
+  await openProjectFile("# Um\n\nVer [[Ideias]] e [[Novo]].\n");
+  fireEvent.mouseOver(
+    document.querySelector('[data-wikilink="Ideias"]') as HTMLElement,
+  );
+  const card = await screen.findByRole("tooltip");
+  expect(card.textContent).toContain("Abrir (⌘-clique)");
+  // The mock reads the same text for every file.
+  await waitFor(() => expect(card.textContent).toContain("Ver Ideias e Novo."));
+  expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md");
+
+  fireEvent.mouseOut(
+    document.querySelector('[data-wikilink="Ideias"]') as HTMLElement,
+  );
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.mouseOver(
+    document.querySelector('[data-wikilink="Novo"]') as HTMLElement,
+  );
+  expect((await screen.findByRole("tooltip")).textContent).toContain(
+    "Criar (⌘-clique)",
+  );
+});
+
 test("typing [[ suggests project files to link", async () => {
   const user = userEvent.setup();
   const editor = await openProjectFile("");
@@ -1467,6 +1491,43 @@ test("the palette toggles the spell checker and right-click stays native", async
     screen.getByRole("option", { name: "Ativar corretor ortográfico" }),
   );
   expect(dom.getAttribute("spellcheck")).toBe("true");
+});
+
+test("Cmd+Shift+Enter and the Foco label toggle focus mode", async () => {
+  const user = await openTestFile("Um dois\n");
+  const status = screen.getByRole("contentinfo");
+  const focus = within(status).getByRole("button", { name: "Foco" });
+  expect(focus.getAttribute("aria-pressed")).toBe("false");
+  expect(focus.title).toBe("Modo foco (⌘⇧↵)");
+
+  await user.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
+  expect(focus.getAttribute("aria-pressed")).toBe("true");
+  await user.click(focus);
+  expect(focus.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("the status bar opens the goals and, in a project, the versions", async () => {
+  const user = await openTestFile("Um dois\n");
+  const status = screen.getByRole("contentinfo");
+  await user.click(within(status).getByRole("button", { name: "2 palavras" }));
+  expect(
+    screen.getByRole("dialog", { name: "Meta deste documento" }),
+  ).toBeTruthy();
+  await user.keyboard("{Escape}");
+  // Outside a project the document has no versions.
+  expect(within(status).queryByTitle("Versões anteriores")).toBeNull();
+
+  cleanup();
+  docs.listVersions.mockResolvedValue([]);
+  await openProjectFile("# Um\n");
+  await userEvent.click(
+    within(screen.getByRole("contentinfo")).getByRole("button", {
+      name: "Salvo",
+    }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Versões anteriores" }),
+  ).toBeTruthy();
 });
 
 test("the status bar shows the document and daily goals set from the palette", async () => {

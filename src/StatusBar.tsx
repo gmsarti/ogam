@@ -5,6 +5,9 @@ import { saveStatus, type SaveState } from "./save-status";
 
 const count = new Intl.NumberFormat("pt-BR");
 
+// Status items that open something: plain text until hovered.
+const item = "rounded px-1 hover:bg-line hover:text-ink";
+
 /** Where the file is, how long it is, and whether it is saved. */
 export function StatusBar({
   editor,
@@ -12,6 +15,9 @@ export function StatusBar({
   save,
   saveAs,
   dailyGoal,
+  toggleFocus,
+  setGoal,
+  openVersions,
 }: {
   editor: Editor;
   crumbs: string[];
@@ -20,6 +26,10 @@ export function StatusBar({
   saveAs: () => void;
   /** Words per day; 0 hides it. */
   dailyGoal: number;
+  toggleFocus: () => void;
+  setGoal: (goal: "document" | "daily") => void;
+  /** Missing when the document has no versions (outside a project). */
+  openVersions?: () => void;
 }) {
   // Re-rendered on every change, so it lives apart from the rest of the App.
   const text = useEditorState({
@@ -53,24 +63,33 @@ export function StatusBar({
         ))}
       </nav>
       <span aria-hidden="true">·</span>
-      <span>
+      <button
+        type="button"
+        title="Definir meta deste documento"
+        onClick={() => setGoal("document")}
+        className={item}
+      >
         {count.format(words)} {words === 1 ? "palavra" : "palavras"}
-      </span>
+      </button>
       {goal !== null && (
-        <span
+        <button
+          type="button"
           title="Meta do documento"
-          className={words >= goal ? "text-accent" : ""}
+          onClick={() => setGoal("document")}
+          className={`${item} ${words >= goal ? "text-accent" : ""}`}
         >
           {count.format(words)} / {count.format(goal)}
-        </span>
+        </button>
       )}
       {dailyGoal > 0 && (
-        <span
+        <button
+          type="button"
           title="Meta diária"
-          className={today >= dailyGoal ? "text-accent" : ""}
+          onClick={() => setGoal("daily")}
+          className={`${item} ${today >= dailyGoal ? "text-accent" : ""}`}
         >
           hoje {count.format(today)} / {count.format(dailyGoal)}
-        </span>
+        </button>
       )}
       <span aria-hidden="true">·</span>
       <span>
@@ -79,14 +98,33 @@ export function StatusBar({
       </span>
       <span aria-hidden="true">·</span>
       <span>Markdown</span>
-      {focus && <span className="text-accent">Foco</span>}
+      <button
+        type="button"
+        aria-pressed={focus}
+        title="Modo foco (⌘⇧↵)"
+        onClick={toggleFocus}
+        className={`${item} aria-pressed:bg-accent/15 aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-accent/40`}
+      >
+        Foco
+      </button>
       {typewriter && <span className="text-accent">Máquina de escrever</span>}
       {status !== null && (
         <span
           role="status"
           className={`ml-auto flex items-center gap-2 ${status.alert ? "text-accent" : ""}`}
         >
-          {status.text}
+          {openVersions === undefined ? (
+            status.text
+          ) : (
+            <button
+              type="button"
+              title="Versões anteriores"
+              onClick={openVersions}
+              className={item}
+            >
+              {status.text}
+            </button>
+          )}
           {!save.titled && (
             <button
               type="button"
