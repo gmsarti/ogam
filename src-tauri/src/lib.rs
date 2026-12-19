@@ -76,6 +76,8 @@ async fn rename_entry(root: PathBuf, path: PathBuf, name: String) -> Result<Path
     let to = files::rename(&root, &path, &name)?;
     sections::entry_changed(&root, &from, Some(&to))?;
     comments::entry_changed(&root, &from, Some(&to))?;
+    versions::entry_changed(&root, &from, &to)?;
+    links::retarget(&root, &from, &to)?;
     Ok(to)
 }
 
@@ -102,6 +104,8 @@ async fn move_entry(root: PathBuf, path: PathBuf, folder: PathBuf) -> Result<Pat
     let to = files::move_to(&root, &path, &folder)?;
     sections::entry_changed(&root, &from, Some(&to))?;
     comments::entry_changed(&root, &from, Some(&to))?;
+    // Links name files without their folder, so moving breaks none.
+    versions::entry_changed(&root, &from, &to)?;
     Ok(to)
 }
 
@@ -139,15 +143,17 @@ async fn search_project(root: PathBuf, query: search::Query) -> Result<search::R
     search::search(&root, &query)
 }
 
-/// Replaces in one file of the project, or in all of them when `file` is absent.
+/// Replaces in one file of the project, or in all of them when `file` is absent;
+/// inside link targets only when `links`.
 #[tauri::command]
 async fn replace_in_project(
     root: PathBuf,
     query: search::Query,
     replacement: String,
     file: Option<PathBuf>,
-) -> Result<usize, AppError> {
-    search::replace(&root, &query, &replacement, file.as_deref())
+    links: bool,
+) -> Result<search::Replaced, AppError> {
+    search::replace(&root, &query, &replacement, file.as_deref(), links)
 }
 
 /// Saves an image in the project's `assets/` (or next to `file`); returns its path relative to `file`.
@@ -185,7 +191,7 @@ async fn backlinks(root: PathBuf, path: PathBuf) -> Result<Vec<search::FileMatch
 /// Keeps a local copy of the saved file; `force` skips the 5-minute interval.
 #[tauri::command]
 async fn snapshot_version(root: PathBuf, path: PathBuf, force: bool) -> Result<(), AppError> {
-    versions::snapshot(&root, &path, force)
+    versions::snapshot(&root, &path, force).map(|_| ())
 }
 
 #[tauri::command]

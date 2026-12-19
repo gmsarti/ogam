@@ -1,8 +1,12 @@
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import {
+  readVersion,
   replaceInProject,
   searchProject,
+  snapshotVersion,
+  writeMarkdown,
+  type Replaced,
   type SearchResults,
 } from "./documents";
 import { ChevronIcon, CloseIcon, FileIcon } from "./icons";
@@ -54,6 +58,8 @@ export function ProjectSearch({
     found: SearchResults;
   } | null>(null);
   const [notice, setNotice] = useState("");
+  // Versions holding the text from before the last replace, to undo it.
+  const [undo, setUndo] = useState<Replaced["versions"]>([]);
   // Bumped after a replace to search the changed files again.
   const [version, setVersion] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -99,21 +105,61 @@ export function ProjectSearch({
       );
       return;
     }
+    const inLinks = targets
+      .flatMap((f) => f.matches)
+      .filter((m) => m.link).length;
+    let links = false;
     if (file === null) {
       const count = targets.reduce((n, f) => n + f.matches.length, 0);
       const occurrences = found.truncated
         ? `mais de ${count} ocorrências`
         : plural(count, "ocorrência", "ocorrências");
       const confirmed = await ask(
-        `Substituir ${occurrences} em ${plural(targets.length, "arquivo", "arquivos")} por "${replacement}"? Isso não pode ser desfeito com ⌘Z.`,
+        `Substituir ${occurrences} em ${plural(targets.length, "arquivo", "arquivos")} por "${replacement}"? Uma versão de cada arquivo é guardada antes, para desfazer.`,
         { title: "Ogam", kind: "warning", okLabel: "Substituir todos" },
       );
       if (!confirmed) return;
+      if (inLinks > 0)
+        links = await ask(
+          `${plural(inLinks, "ocorrência está", "ocorrências estão")} dentro de [[links]]. Alterar também? Esses links passam a apontar para outro documento.`,
+          {
+            title: "Ogam",
+            kind: "warning",
+            okLabel: "Alterar os links também",
+            cancelLabel: "Manter os links",
+          },
+        );
     }
-    const replaced = await replaceInProject(root, query, replacement, file);
+    const done = await replaceInProject(root, query, replacement, file, links);
+    const kept =
+      done.kept > 0
+        ? ` ${plural(done.kept, "em link mantida", "em links mantidas")}.`
+        : "";
     setNotice(
-      `${plural(replaced, "ocorrência substituída", "ocorrências substituídas")}.`,
+      `${plural(done.count, "ocorrência substituída", "ocorrências substituídas")}.${kept}`,
     );
+    setUndo(done.versions);
+    if (touchesOpen) await reload();
+    setVersion((v) => v + 1);
+  }
+
+  async function undoReplace() {
+    const touchesOpen = undo.some((v) => v.path === openFile);
+    if (touchesOpen && dirty) {
+      await message(
+        "O arquivo aberto tem alterações não salvas. Salve-o antes de desfazer.",
+        { title: "Ogam", kind: "warning" },
+      );
+      return;
+    }
+    for (const { path, id } of undo) {
+      const before = await readVersion(root, path, id);
+      // Keeps the replaced text as a version too, so undoing loses nothing.
+      await snapshotVersion(root, path, true);
+      await writeMarkdown(path, before);
+    }
+    setUndo([]);
+    setNotice("Substituição desfeita.");
     if (touchesOpen) await reload();
     setVersion((v) => v + 1);
   }
@@ -222,6 +268,15 @@ export function ProjectSearch({
                 ? "Nenhum resultado"
                 : `${plural(total, "resultado", "resultados")} em ${plural(results.files.length, "arquivo", "arquivos")}`}
         </p>
+        {undo.length > 0 && (
+          <button
+            type="button"
+            onClick={() => void run(undoReplace)}
+            className={`self-start ${action}`}
+          >
+            Desfazer substituição
+          </button>
+        )}
         {results?.truncated === true && (
           <p className="text-xs text-accent">
             Mostrando só os primeiros {total} resultados.

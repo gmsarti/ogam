@@ -193,6 +193,8 @@ export interface SearchMatch {
   before: string;
   text: string;
   after: string;
+  /** Inside a `[[link]]` up to its `|`: replacing there changes where it points. */
+  link: boolean;
 }
 
 export interface SearchResults {
@@ -208,18 +210,28 @@ export function searchProject(
   return invoke<SearchResults>("search_project", { root, query });
 }
 
-/** Replaces in `file`, or in every file of the project when null; returns the count. */
+export interface Replaced {
+  count: number;
+  /** Occurrences left alone because they are inside a link. */
+  kept: number;
+  /** Each changed file and the version holding its text from before. */
+  versions: { path: string; id: string }[];
+}
+
+/** Replaces in `file`, or in every file of the project when null; in link targets only when `links`. */
 export function replaceInProject(
   root: string,
   query: SearchQuery,
   replacement: string,
   file: string | null,
-): Promise<number> {
-  return invoke<number>("replace_in_project", {
+  links: boolean,
+): Promise<Replaced> {
+  return invoke<Replaced>("replace_in_project", {
     root,
     query,
     replacement,
     file,
+    links,
   });
 }
 

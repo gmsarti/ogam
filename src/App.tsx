@@ -5,6 +5,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   addSection,
+  backlinks,
   createDailyNote,
   createFile,
   createFolder,
@@ -396,6 +397,21 @@ function App() {
       await duplicateFile(root, target);
     }),
     rename: projectAction(async (root, target: string, name: string) => {
+      // Renaming rewrites the links to it in other files, maybe the open one.
+      await autosave();
+      const linking = (await backlinks(root, target)).length;
+      if (
+        linking > 0 &&
+        !(await ask(
+          `Renomear e atualizar os links em ${linking === 1 ? "1 documento" : `${linking} documentos`}?`,
+          {
+            title: "Ogam",
+            okLabel: "Renomear e atualizar",
+            cancelLabel: "Cancelar",
+          },
+        ))
+      )
+        return;
       const renamed = await renameEntry(root, target, name);
       // Keep editing the open file under its new path; unsaved edits stay.
       const open = docPath.current;
