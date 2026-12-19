@@ -280,6 +280,19 @@ select {
   pointer-events: none;
 }
 
+/* An empty document: the Ogam mark, faint, as an anchor below the placeholder. */
+.ogam-editor:has(> p.is-editor-empty:only-child)::after {
+  content: "";
+  display: block;
+  width: 6rem;
+  height: 6rem;
+  margin: 22vh auto 0;
+  background-color: var(--color-accent);
+  opacity: 0.1;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 2 21 20H3Z' fill='black' fill-opacity='.18'/%3E%3Cpath d='M12 2v18M12 10l4 4M12 14l-4 4'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
 /* YAML frontmatter, edited as a code block (see markdown-editor.ts) */
 .ogam-editor pre:has(> code.language-yaml-frontmatter) {
   border-style: dashed;
