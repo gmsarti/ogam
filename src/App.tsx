@@ -224,6 +224,8 @@ function App() {
       setDirty(toMarkdownFile(e) !== savedMarkdown.current),
     editorProps: {
       attributes: { class: "ogam-editor", "aria-label": "Editor" },
+      // Keeps a match scrolled to the top out from under the floating find bar.
+      scrollMargin: { top: 80, right: 5, bottom: 5, left: 5 },
       handleDOMEvents: {
         // Cmd/Ctrl+click opens the link; on mousedown, before the cursor moves in and reveals it.
         mousedown: (_view, event) => {
@@ -1173,7 +1175,8 @@ function App() {
         {/* Hidden, not unmounted: the editor keeps its state behind the start screen. */}
         <main hidden={blank} className="relative flex-1 overflow-y-auto">
           {find !== null && (
-            <div className="sticky top-0 z-20 flex justify-end px-4 pt-3">
+            // h-0: the bar floats over the text instead of pushing it down.
+            <div className="sticky top-3 z-20 flex h-0 items-start justify-end px-4">
               <FindBar
                 editor={editor}
                 withReplace={find.replace}
@@ -1183,10 +1186,11 @@ function App() {
               />
             </div>
           )}
-          <div className="mx-auto flex justify-center">
+          {/* The text stays centred; an open panel (third column) moves it only when space runs out. */}
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,48rem)_1fr]">
             <EditorContent
               editor={editor}
-              className="max-w-3xl min-w-0 flex-1 px-8 py-12"
+              className="col-start-2 min-w-0 px-8 py-12"
             />
             {panel === "outline" && <Outline editor={editor} />}
             {project !== null &&

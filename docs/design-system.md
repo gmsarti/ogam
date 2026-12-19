@@ -18,7 +18,7 @@ Definidos em `src/index.css` (`@theme`, escuro) e trocados por `data-theme="ligh
 | `line-strong` | `#2E3039` | `#D6D0C2` | Borda de `elevated`, barra da citação |
 | `accent` | `#5B5BD6` | `#4F46E5` | **Só** foco (`:focus-visible`, `accent-color`), ação primária e estado selecionado/ligado (fundo 15% + anel 40%) |
 | `link` | `#A5B4FC` | `#4F46E5` | Links e `[[wiki-links]]` (colchetes a 40%) |
-| `ink` / `muted` | `#E4E4E9` / `#8B8D98` | `#24221E` / `#77726A` | Texto / texto secundário |
+| `ink` / `muted` | `#E4E4E9` / `#90929D` | `#24221E` / `#5F5B54` | Texto / texto secundário |
 | `selection` | índigo 35% | índigo 22% | `::selection` e seleções extras (Cmd+D) |
 | `search` / `search-current` | âmbar 28% / `#F59E0B` | âmbar 35% / `#F59E0B` | Ocorrências de busca / atual |
 | `warning` | `#F5B041` (usar a 80%) | `#B45309` | Estado pendente ("Não salvo") |
@@ -29,6 +29,9 @@ Definidos em `src/index.css` (`@theme`, escuro) e trocados por `data-theme="ligh
 
 * **Botões:** `Button` e `IconButton` em `src/Button.tsx`. Variantes: primário (`bg-accent`, texto branco), secundário (borda `line-strong`), ghost (texto `muted`, fundo `line` no hover) e destrutivo (texto `danger-text`, fundo `danger` 10% no hover). Altura mínima de 28px; botões só de ícone têm área de clique de pelo menos 24×24px, com o nome e o atalho no `title`.
 * **Chips** são neutros (`bg-line` + `text-muted`); o índigo não marca categoria.
+* **Selects** são nativos, sem a aparência do sistema: chevron em `muted` à direita (`index.css`); o menu que abre segue o tema via `color-scheme`.
+* **Painéis da direita** (estrutura, quem cita, comentários) têm 18rem, título em caixa-alta 11px `muted` e não cobrem o texto: a coluna do texto fica centrada e só se desloca quando falta espaço. Trechos de arquivos aparecem sem Markdown (`snippet.ts`). A barra de busca flutua sobre o texto.
+* **Comentário resolvido:** sem esmaecer (a opacidade derruba o contraste); corpo em `muted` e selo "Resolvido".
 * **Contraste (WCAG):** texto ≥ 4.5:1 sobre `canvas`, `surface` e `elevated` nos dois temas; foco e bordas de controle ≥ 3:1.
 * **Diff de IA (futuro):** remoção em vermelho translúcido + riscado; adição em verde esmeralda translúcido. **Conflito Git:** âmbar sutil.
 

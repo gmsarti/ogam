@@ -19,6 +19,7 @@ import {
   ReplaceIcon,
 } from "./icons";
 import type { SearchQuery } from "./search";
+import { plainSnippet } from "./snippet";
 
 const field =
   "min-w-0 flex-1 rounded border border-line bg-canvas px-2 py-1 text-sm text-ink outline-none focus:border-accent";
@@ -269,7 +270,7 @@ export function ProjectSearch({
           </Button>
         )}
         {results?.truncated === true && (
-          <p className="text-xs text-accent">
+          <p className="text-xs text-muted">
             Mostrando só os primeiros {total} resultados.
           </p>
         )}
@@ -311,12 +312,12 @@ export function ProjectSearch({
                         <span className="shrink-0 text-muted tabular-nums">
                           {match.line}
                         </span>
-                        <span className="line-clamp-2 break-all">
-                          {match.before}
+                        <span className="line-clamp-2 wrap-break-word">
+                          {plainSnippet(match.before)}
                           <mark className="rounded-sm bg-search text-ink">
                             {match.text}
                           </mark>
-                          {match.after}
+                          {plainSnippet(match.after)}
                         </span>
                       </button>
                     </li>
