@@ -1,6 +1,38 @@
 import { Fragment, useEffect, useState, type KeyboardEvent } from "react";
 import type { ProjectEntry } from "./documents";
-import { files, fuzzyScore, ranked, type FileItem } from "./fuzzy";
+import {
+  files,
+  fuzzyScore,
+  matchedChars,
+  ranked,
+  type FileItem,
+} from "./fuzzy";
+import { CommandIcon, FileIcon, ImageIcon } from "./icons";
+
+/** Matches the sidebar's current file, so lists agree on what "selected" looks like. */
+export const SELECTED =
+  "bg-accent/15 text-ink ring-1 ring-accent/40 ring-inset";
+
+/** The row's icon by what it opens. */
+export function ItemIcon({ kind }: { kind: FileItem["kind"] | "command" }) {
+  const Icon = { file: FileIcon, image: ImageIcon, command: CommandIcon }[kind];
+  return <Icon className="size-3.5 text-muted" />;
+}
+
+/** `text` with the characters the fuzzy `query` matched in bold. */
+export function Highlight({ text, query }: { text: string; query: string }) {
+  const hit = matchedChars(query, text);
+  if (hit.size === 0) return text;
+  return [...text].map((ch, i) =>
+    hit.has(i) ? (
+      <mark key={i} className="bg-transparent font-semibold text-ink">
+        {ch}
+      </mark>
+    ) : (
+      ch
+    ),
+  );
+}
 
 export interface PaletteCommand {
   label: string;
@@ -24,6 +56,7 @@ interface PaletteProps {
 
 interface Row {
   group: string;
+  kind: FileItem["kind"] | "command";
   label: string;
   detail?: string;
   run: () => void;
@@ -48,6 +81,7 @@ export function Palette({
     (group: string) =>
     (file: FileItem): Row => ({
       group,
+      kind: file.kind,
       label: file.name,
       detail: file.folder,
       run: () => openFile(file.path),
@@ -69,7 +103,7 @@ export function Palette({
   const rows: Row[] = [
     ...fileRows,
     ...ranked(commands, (c) => fuzzyScore(query, c.label, c.label)).map(
-      (c) => ({ group, label: c.label, run: c.run }),
+      (c): Row => ({ group, kind: "command", label: c.label, run: c.run }),
     ),
   ];
   const active = Math.min(selected, rows.length - 1);
@@ -153,12 +187,17 @@ export function Palette({
                 aria-selected={i === active}
                 onMouseMove={() => setSelected(i)}
                 onClick={() => choose(row)}
-                className={`cursor-default rounded px-3 py-1.5 ${i === active ? "bg-line" : ""}`}
+                className={`flex cursor-default items-center gap-2.5 rounded px-3 py-1.5 ${i === active ? SELECTED : ""}`}
               >
-                <div className="text-ink">{row.label}</div>
-                {row.detail && (
-                  <div className="text-xs text-muted">{row.detail}</div>
-                )}
+                <ItemIcon kind={row.kind} />
+                <div className="min-w-0">
+                  <div className="text-ink">
+                    <Highlight text={row.label} query={query} />
+                  </div>
+                  {row.detail && (
+                    <div className="text-xs text-muted">{row.detail}</div>
+                  )}
+                </div>
               </li>
             </Fragment>
           ))}
