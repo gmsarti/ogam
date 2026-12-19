@@ -78,6 +78,15 @@ test("the Editar button puts the cursor in the code to edit it", () => {
   expect(document.querySelector("dialog")).toBeNull();
 });
 
+test("the Ampliar button opens the viewer from the keyboard", async () => {
+  const editor = editorWith(DOC);
+  const dom = editor.view.dom;
+  await waitFor(() => expect(dom.querySelector("[data-test]")).not.toBeNull());
+  dom.querySelector<HTMLButtonElement>(".ogam-mermaid-open")?.click();
+  expect(document.querySelector("dialog")?.open).toBe(true);
+  document.querySelector("dialog")?.close();
+});
+
 test("clicking the diagram opens it in a viewer", async () => {
   const editor = editorWith(DOC);
   const dom = editor.view.dom;

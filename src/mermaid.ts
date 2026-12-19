@@ -119,7 +119,7 @@ function openViewer(svg: SVGSVGElement, edit: () => void): void {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label", "Diagrama");
   dialog.className =
-    "ogam-mermaid-viewer m-auto max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-lg border border-line bg-surface p-0 text-sm text-ink shadow-2xl outline-none backdrop:bg-black/60 open:flex";
+    "ogam-mermaid-viewer m-auto max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-lg border border-line-strong bg-elevated p-0 text-sm text-ink shadow-elevated outline-none backdrop:bg-scrim backdrop:backdrop-blur-[2px] open:flex";
   const header = document.createElement("div");
   header.className = "flex items-center gap-3 border-b border-line px-4 py-2";
   const title = document.createElement("h2");
@@ -177,19 +177,31 @@ function widget(index: number, code: string) {
       view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
       view.focus();
     };
-    const editButton = button("Editar", edit);
-    editButton.setAttribute("aria-label", "Editar diagrama");
-    editButton.className =
-      "ogam-mermaid-edit absolute top-1 right-1 rounded border border-line bg-surface px-2 py-0.5 text-xs text-muted opacity-0 group-hover:opacity-100 group-[.is-error]:hidden hover:text-ink focus-visible:opacity-100";
-    container.append(drawing, editButton);
-    container.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      // The button edits on its own click, from the mouse or the keyboard.
-      if (event.target === editButton) return;
+    const open = () => {
       const svg = drawing.querySelector("svg");
       // A broken diagram has nothing to show: its code is what needs work.
       if (svg === null) edit();
       else openViewer(svg, edit);
+    };
+    const toolbar = document.createElement("div");
+    toolbar.className =
+      "absolute top-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 group-[.is-error]:hidden focus-within:opacity-100";
+    // Buttons too, so the keyboard reaches what the mouse does with a click.
+    const openButton = button("Ampliar", open);
+    openButton.setAttribute("aria-label", "Ampliar diagrama");
+    const editButton = button("Editar", edit);
+    editButton.setAttribute("aria-label", "Editar diagrama");
+    const chip =
+      "rounded border border-line bg-surface px-2 py-0.5 text-xs text-muted hover:text-ink";
+    openButton.className = `ogam-mermaid-open ${chip}`;
+    editButton.className = `ogam-mermaid-edit ${chip}`;
+    toolbar.append(openButton, editButton);
+    container.append(drawing, toolbar);
+    container.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      // The buttons act on their own click, from the mouse or the keyboard.
+      if ((event.target as Element).closest("button")) return;
+      open();
     });
     // The first render of a block is immediate; later ones wait for a pause in typing.
     clearTimeout(timers.get(index));
