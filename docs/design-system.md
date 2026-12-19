@@ -16,7 +16,7 @@ Definidos em `src/index.css` (`@theme`, escuro) e trocados por `data-theme="ligh
 | `elevated` | `#1E1F26` | `#FDFBF7` | Paleta, busca, popups, menu de formatação, modais |
 | `line` | `#262830` | `#E2DDD1` | Bordas sutis (1px) |
 | `line-strong` | `#2E3039` | `#D6D0C2` | Borda de `elevated`, barra da citação |
-| `accent` | `#5B5BD6` | `#4F46E5` | **Só** foco (`:focus-visible`, `accent-color`) e ação primária |
+| `accent` | `#5B5BD6` | `#4F46E5` | **Só** foco (`:focus-visible`, `accent-color`), ação primária e estado selecionado/ligado (fundo 15% + anel 40%) |
 | `link` | `#A5B4FC` | `#4F46E5` | Links e `[[wiki-links]]` (colchetes a 40%) |
 | `ink` / `muted` | `#E4E4E9` / `#8B8D98` | `#24221E` / `#77726A` | Texto / texto secundário |
 | `selection` | índigo 35% | índigo 22% | `::selection` e seleções extras (Cmd+D) |
@@ -27,6 +27,7 @@ Definidos em `src/index.css` (`@theme`, escuro) e trocados por `data-theme="ligh
 | `scrim` | preto 55% + `blur(2px)` | `#24221E` 25% | Fundo atrás de modais |
 | `shadow-elevated` | `0 24px 64px` preto 55% | idem, `#24221E` 18% | Sombra de `elevated` |
 
+* **Botões:** `Button` e `IconButton` em `src/Button.tsx`. Variantes: primário (`bg-accent`, texto branco), secundário (borda `line-strong`), ghost (texto `muted`, fundo `line` no hover) e destrutivo (texto `danger-text`, fundo `danger` 10% no hover). Altura mínima de 28px; botões só de ícone têm área de clique de pelo menos 24×24px, com o nome e o atalho no `title`.
 * **Chips** são neutros (`bg-line` + `text-muted`); o índigo não marca categoria.
 * **Contraste (WCAG):** texto ≥ 4.5:1 sobre `canvas`, `surface` e `elevated` nos dois temas; foco e bordas de controle ≥ 3:1.
 * **Diff de IA (futuro):** remoção em vermelho translúcido + riscado; adição em verde esmeralda translúcido. **Conflito Git:** âmbar sutil.

@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Button } from "./Button";
 import { commentAnchors, relativeTime, setComments } from "./comments";
 import {
   addComment,
@@ -147,23 +148,15 @@ export function CommentsMargin({
       )}
       <p className="mt-1 whitespace-pre-wrap text-ink">{c.body}</p>
       <div
-        className="mt-2 flex gap-3 text-xs text-muted"
+        className="mt-2 -ml-2 flex gap-1 text-xs"
         onClick={(event) => event.stopPropagation()}
       >
-        <button
-          type="button"
-          className="hover:text-ink"
-          onClick={() => void run(() => toggle(c))}
-        >
+        <Button variant="ghost" onClick={() => void run(() => toggle(c))}>
           {c.resolved ? "Reabrir" : "Resolver"}
-        </button>
-        <button
-          type="button"
-          className="hover:text-ink"
-          onClick={() => void run(() => remove(c))}
-        >
+        </Button>
+        <Button variant="danger" onClick={() => void run(() => remove(c))}>
           Excluir
-        </button>
+        </Button>
       </div>
     </article>
   );
@@ -201,19 +194,12 @@ export function CommentsMargin({
                   className="h-16 w-full resize-none bg-transparent text-sm text-ink outline-none"
                 />
                 <div className="flex justify-end gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={closeDraft}
-                    className="text-muted hover:text-ink"
-                  >
+                  <Button variant="ghost" onClick={closeDraft}>
                     Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded bg-accent px-2 py-1 text-white"
-                  >
+                  </Button>
+                  <Button type="submit" variant="primary">
                     Comentar
-                  </button>
+                  </Button>
                 </div>
               </form>
             ),

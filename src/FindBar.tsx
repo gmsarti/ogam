@@ -1,5 +1,6 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
+import { Button, IconButton } from "./Button";
 import { ChevronIcon, CloseIcon } from "./icons";
 import {
   replaceAll,
@@ -14,8 +15,6 @@ const toggle =
   "rounded px-1.5 py-0.5 text-xs text-muted hover:text-ink aria-pressed:bg-accent/25 aria-pressed:text-ink";
 const field =
   "w-56 rounded border border-line bg-canvas px-2 py-1 text-sm text-ink outline-none focus:border-accent";
-const action =
-  "rounded px-2 py-1 text-xs text-muted hover:bg-line hover:text-ink disabled:opacity-40";
 
 /**
  * Find (and replace) in the open document; `focus` changes to refocus it.
@@ -108,17 +107,15 @@ export function FindBar({
       className="flex flex-col gap-1.5 rounded-lg border border-line-strong bg-elevated p-2 shadow-elevated"
     >
       <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          aria-label={showReplace ? "Ocultar substituir" : "Mostrar substituir"}
+        <IconButton
+          label={showReplace ? "Ocultar substituir" : "Mostrar substituir"}
           aria-expanded={showReplace}
           onClick={() => setShowReplace((open) => !open)}
-          className="rounded p-0.5 text-muted hover:text-ink"
         >
           <ChevronIcon
             className={`size-3.5 transition-transform ${showReplace ? "rotate-90" : ""}`}
           />
-        </button>
+        </IconButton>
         <input
           ref={input}
           aria-label="Buscar"
@@ -163,35 +160,28 @@ export function FindBar({
               ? "Nenhum resultado"
               : `${status.current + 1} de ${status.count}`}
         </span>
-        <button
-          type="button"
-          aria-label="Anterior"
+        <IconButton
+          label="Anterior"
+          shortcut="⇧↵"
           disabled={none}
           onClick={() => step(-1)}
-          className={action}
         >
           <ChevronIcon className="size-3.5 -rotate-90" />
-        </button>
-        <button
-          type="button"
-          aria-label="Próximo"
+        </IconButton>
+        <IconButton
+          label="Próximo"
+          shortcut="↵"
           disabled={none}
           onClick={() => step(1)}
-          className={action}
         >
           <ChevronIcon className="size-3.5 rotate-90" />
-        </button>
-        <button
-          type="button"
-          aria-label="Fechar busca"
-          onClick={onClose}
-          className={action}
-        >
+        </IconButton>
+        <IconButton label="Fechar busca" shortcut="Esc" onClick={onClose}>
           <CloseIcon className="size-3.5" />
-        </button>
+        </IconButton>
       </div>
       {showReplace && (
-        <div className="flex items-center gap-1.5 pl-6">
+        <div className="flex items-center gap-1.5 pl-[1.875rem] text-xs">
           <input
             ref={replaceInput}
             aria-label="Substituir por"
@@ -206,29 +196,25 @@ export function FindBar({
             }}
             className={field}
           />
-          <button
-            type="button"
+          <Button
             disabled={none}
             onClick={() => {
               editor.view.dispatch(replaceCurrent(editor.state, replacement));
               replaceInput.current?.focus();
             }}
-            className={action}
           >
             Substituir
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             disabled={none}
             onClick={() => {
               editor.view.dispatch(replaceAll(editor.state, replacement));
               // The button turns disabled; keep Esc and typing inside the bar.
               replaceInput.current?.focus();
             }}
-            className={action}
           >
             Substituir todos
-          </button>
+          </Button>
         </div>
       )}
     </div>

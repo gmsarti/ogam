@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Button } from "./Button";
 import { readImage } from "./documents";
 import { mime } from "./images";
 
@@ -62,22 +63,12 @@ export function ImageViewer({ root, path, reveal, close }: ImageViewerProps) {
         }}
         className="flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-lg border border-line-strong bg-elevated text-sm shadow-elevated outline-none"
       >
-        <div className="flex items-center gap-3 border-b border-line px-4 py-2">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
           <h2 className="min-w-0 flex-1 truncate font-medium">{name}</h2>
-          <button
-            type="button"
-            onClick={() => reveal(path)}
-            className="text-muted hover:text-ink"
-          >
+          <Button variant="ghost" onClick={() => reveal(path)}>
             Mostrar no Finder
-          </button>
-          <button
-            type="button"
-            onClick={close}
-            className="text-muted hover:text-ink"
-          >
-            Fechar
-          </button>
+          </Button>
+          <Button onClick={close}>Fechar</Button>
         </div>
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-canvas p-4">
           {failed ? (
