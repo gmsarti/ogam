@@ -1,7 +1,7 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import { Button, IconButton } from "./Button";
-import { ChevronIcon, CloseIcon } from "./icons";
+import { CaseIcon, ChevronIcon, CloseIcon, WholeWordIcon } from "./icons";
 import {
   replaceAll,
   replaceCurrent,
@@ -11,8 +11,6 @@ import {
   type SearchQuery,
 } from "./search";
 
-const toggle =
-  "rounded px-1.5 py-0.5 text-xs text-muted hover:text-ink aria-pressed:bg-accent/25 aria-pressed:text-ink";
 const field =
   "w-56 rounded border border-line bg-canvas px-2 py-1 text-sm text-ink outline-none focus:border-accent";
 
@@ -130,26 +128,20 @@ export function FindBar({
           }}
           className={field}
         />
-        <button
-          type="button"
-          aria-label="Diferenciar maiúsculas"
-          title="Diferenciar maiúsculas"
+        <IconButton
+          label="Diferenciar maiúsculas"
           aria-pressed={caseSensitive}
           onClick={() => setCaseSensitive((on) => !on)}
-          className={toggle}
         >
-          Aa
-        </button>
-        <button
-          type="button"
-          aria-label="Palavra inteira"
-          title="Palavra inteira"
+          <CaseIcon />
+        </IconButton>
+        <IconButton
+          label="Palavra inteira"
           aria-pressed={wholeWord}
           onClick={() => setWholeWord((on) => !on)}
-          className={`${toggle} underline underline-offset-2`}
         >
-          ab
-        </button>
+          <WholeWordIcon />
+        </IconButton>
         <span
           aria-live="polite"
           className="w-20 text-center text-xs text-muted tabular-nums"
