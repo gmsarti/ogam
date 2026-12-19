@@ -155,7 +155,7 @@ body {
 }
 
 .ogam-editor :is(th, td) {
-  border: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
   padding: 0.35em 0.75em;
   text-align: left;
 }
@@ -338,6 +338,8 @@ body {
 .ogam-editor .ogam-image img {
   display: inline-block;
   max-width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
 }
 
 .ogam-editor .ogam-image.ProseMirror-selectednode img {
@@ -375,10 +377,18 @@ body {
   border: 1px solid color-mix(in srgb, var(--color-danger) 40%, transparent);
   background: color-mix(in srgb, var(--color-danger) 10%, transparent);
   border-radius: 6px;
-  padding: 0.4em 0.8em;
+  padding: 0.5em 0.8em;
   color: var(--color-danger-text);
   font-size: 0.85em;
-  white-space: pre-wrap;
+}
+
+.ogam-editor .ogam-mermaid-error pre {
+  margin: 0.4em 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  white-space: pre;
 }
 
 /* [[links]] (see wiki-links.ts): literal text styled as a link, the file is unchanged. */
