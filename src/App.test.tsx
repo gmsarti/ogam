@@ -242,6 +242,8 @@ test("switching files from the sidebar keeps unsaved edits when declined", async
   render(<App />);
 
   await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
+  await screen.findByRole("navigation", { name: "Projeto" });
+  await user.keyboard("{Meta>}n{/Meta}");
   await user.click(screen.getByRole("textbox", { name: "Editor" }));
   await user.keyboard("rascunho");
   await user.click(await screen.findByRole("button", { name: "ideias" }));
@@ -281,6 +283,7 @@ test("saving a new file inside a project suggests the project folder and refresh
 
   await user.keyboard("{Meta>}{Shift>}o{/Shift}{/Meta}");
   await screen.findByRole("navigation", { name: "Projeto" });
+  await user.keyboard("{Meta>}n{/Meta}");
   await user.keyboard("{Meta>}s{/Meta}");
 
   await waitFor(() => expect(docs.listProject).toHaveBeenCalledTimes(2));
@@ -622,9 +625,12 @@ test("Cmd+P finds a file by name and opens it with Enter", async () => {
 
 test("the palette runs commands and closes with Esc", async () => {
   const user = userEvent.setup();
-  await openTestProject();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
 
-  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("{Meta>}p{/Meta}");
   await user.type(
     screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
     "barra lateral",
@@ -903,12 +909,156 @@ test("the palette goes back to the start screen", async () => {
   await openTestProject();
   expect(screen.queryByRole("heading", { name: "Ogam" })).toBeNull();
 
-  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("{Meta>}p{/Meta}");
   await user.keyboard("inicial{Enter}");
 
   expect(await screen.findByRole("heading", { name: "Ogam" })).toBeTruthy();
   expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
   expect(localStorage.getItem("ogam.lastProject")).toBeNull();
+});
+
+test("closing the project saves and closes its document, back to the start screen", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("Ver [[ideias]].\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await waitFor(() =>
+    expect(document.querySelector('[data-wikilink="ideias"]')).not.toBeNull(),
+  );
+  await typeAtEnd(user, " Fim");
+
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Fechar projeto" }),
+  );
+
+  expect(await screen.findByRole("heading", { name: "Ogam" })).toBeTruthy();
+  expect(docs.writeMarkdown).toHaveBeenCalledWith(
+    "/livro/capitulos/um.md",
+    "Ver [[ideias]]. Fim\n",
+  );
+  expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Editor" })).toBeNull();
+  expect(screen.queryByRole("contentinfo")).toBeNull();
+});
+
+test("closing the project keeps it open when unsaved edits are not discarded", async () => {
+  const user = userEvent.setup();
+  updateSettings({ ...DEFAULT_SETTINGS, autosave: false });
+  vi.mocked(ask).mockResolvedValue(false);
+  docs.readMarkdown.mockResolvedValue("Texto\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Texto");
+  await typeAtEnd(user, " novo");
+
+  await user.click(
+    within(sidebar).getByRole("button", { name: "Fechar projeto" }),
+  );
+
+  await waitFor(() =>
+    expect(ask).toHaveBeenCalledWith(
+      "Há alterações não salvas. Descartar?",
+      expect.anything(),
+    ),
+  );
+  expect(screen.getByRole("navigation", { name: "Projeto" })).toBeTruthy();
+  expect(screen.getByText("Texto novo")).toBeTruthy();
+});
+
+test("opening a project reopens its last document that still exists", async () => {
+  localStorage.setItem(
+    "ogam.recentFiles:/livro",
+    JSON.stringify(["/livro/sumiu.md", "/livro/ideias.md"]),
+  );
+  docs.readMarkdown.mockResolvedValue("# Ideias\n\nVer [[um]].\n");
+  await openTestProject();
+
+  expect(await screen.findByRole("heading", { name: "Ideias" })).toBeTruthy();
+  expect(docs.readMarkdown).toHaveBeenCalledWith("/livro/ideias.md");
+  const link = document.querySelector('[data-wikilink="um"]');
+  expect(link?.classList.contains("ogam-wikilink-missing")).toBe(false);
+  expect(
+    screen.getByRole("button", { name: "Ocultar comentários" }),
+  ).toBeTruthy();
+});
+
+test("reopening the app restores the project's last document", async () => {
+  localStorage.setItem("ogam.lastProject", "/livro");
+  localStorage.setItem(
+    "ogam.recentFiles:/livro",
+    JSON.stringify(["/livro/capitulos/um.md"]),
+  );
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "Um" })).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Projeto" })).toBeTruthy();
+});
+
+test("a recovered draft on start is not replaced by the project's last document", async () => {
+  localStorage.setItem("ogam.lastProject", "/livro");
+  localStorage.setItem(
+    "ogam.recentFiles:/livro",
+    JSON.stringify(["/livro/capitulos/um.md"]),
+  );
+  docs.listProject.mockResolvedValue(projectTree);
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  docs.readRecovery.mockResolvedValueOnce({
+    path: "/livro/capitulos/um.md",
+    content: "# Recuperado\n",
+    saved: 0,
+  });
+  vi.mocked(ask).mockResolvedValue(true);
+  render(<App />);
+
+  expect(
+    await screen.findByRole("heading", { name: "Recuperado" }),
+  ).toBeTruthy();
+  expect(docs.deleteRecovery).not.toHaveBeenCalled();
+});
+
+test("a project with no history shows its home page, not an untitled document", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Ideias\n");
+  docs.trashEntry.mockResolvedValue();
+  vi.mocked(ask).mockResolvedValue(true);
+  const sidebar = await openTestProject();
+
+  expect(screen.getByRole("heading", { level: 1, name: "livro" })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Editor" })).toBeNull();
+  expect(screen.queryByText("Sem título")).toBeNull();
+
+  // Trashing the open file goes back to the home page, which lists it no more.
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByRole("heading", { name: "Ideias" });
+  docs.listProject.mockResolvedValue(projectTree.slice(0, 1));
+  fireEvent.contextMenu(
+    within(sidebar).getByRole("button", { name: "ideias" }),
+  );
+  act(() => chooseMenu("Mover para a Lixeira"));
+
+  const recent = await screen.findByRole("region", {
+    name: "Documentos recentes",
+  });
+  expect(screen.queryByRole("textbox", { name: "Editor" })).toBeNull();
+  await user.click(within(recent).getByRole("button", { name: /^um/ }));
+  expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/capitulos/um.md");
+});
+
+test("the logo goes back to the start screen from a project document", async () => {
+  const user = userEvent.setup();
+  docs.readMarkdown.mockResolvedValue("# Um\n");
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByRole("heading", { name: "Um" });
+
+  await user.click(screen.getByRole("button", { name: "Página inicial" }));
+
+  expect(await screen.findByRole("heading", { name: "Ogam" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Editor" })).toBeNull();
 });
 
 test("the outline lists the headings and moves the cursor to one", async () => {
@@ -1042,7 +1192,7 @@ test("replacing in the project blocks unsaved edits, asks first and reloads the 
   await user.click(screen.getByRole("textbox", { name: "Editor" }));
   await user.keyboard("x");
 
-  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("{Meta>}p{/Meta}");
   await user.keyboard("buscar no projeto{Enter}");
   const panel = screen.getByRole("search", { name: "Buscar no projeto" });
   await user.type(
@@ -1490,7 +1640,7 @@ test("switching files autosaves the open one instead of asking", async () => {
 test("with autosave off, edits only become a draft and switching asks", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = await openTestFile("Texto\n");
-  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("{Meta>}p{/Meta}");
   await user.keyboard("salvamento autom");
   await user.click(
     screen.getByRole("option", { name: "Desativar salvamento automático" }),
@@ -1772,7 +1922,7 @@ test("Cmd+, opens the settings; changes apply at once and Esc closes", async () 
     screen.getByRole("option", { name: "Ativar corretor ortográfico" }),
   ).toBeTruthy();
   await user.click(screen.getByRole("option", { name: "Desativar modo foco" }));
-  await user.click(screen.getByRole("button", { name: "Paleta de comandos" }));
+  await user.keyboard("{Meta>}p{/Meta}");
   await user.click(screen.getByRole("option", { name: "Configurações…" }));
   expect(
     (screen.getByRole("switch", { name: "Modo foco" }) as HTMLInputElement)
