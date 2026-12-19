@@ -24,6 +24,11 @@ export function spellcheckOn(state: EditorState): boolean {
 /** Turns the checker on or off and remembers the choice. */
 export function setSpellcheck(state: EditorState, on: boolean) {
   updateSettings({ spellcheck: on });
+  return matchSpellcheck(state, on);
+}
+
+/** Turns the checker on or off in one editor only, to match a choice made in another. */
+export function matchSpellcheck(state: EditorState, on: boolean) {
   return state.tr.setMeta(spellcheckKey, on).setMeta("addToHistory", false);
 }
 

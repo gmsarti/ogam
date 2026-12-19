@@ -82,7 +82,7 @@ O **Ogam** é um aplicativo de leitura, escrita e edição de textos **offline e
     * 2.17 Modo foco, modo máquina de escrever e tipografia automática (aspas curvas, travessão, reticências).
     * 2.18 Metas de escrita (palavras por dia e por documento).
     * 2.19 Corretor ortográfico em pt-BR.
-    * 2.20 Abas.
+    * 2.20 Abas: `Cmd+clique` abre numa aba nova, cada aba guarda desfazer, cursor e rolagem, as abas se reordenam arrastando e voltam com o projeto, e a tela se divide em até três painéis redimensionáveis.
     * 2.21 Tags.
     * 2.22 Configurações: geral e aparência (tema claro, fonte, tamanho). As seções de Sincronização e Agentes de IA entram nas Etapas 3 e 4.
     * 2.23 Exportar para PDF, DOCX e HTML, incluindo o Livro inteiro na ordem manual.

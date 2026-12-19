@@ -1,7 +1,7 @@
 import { Menu } from "@tauri-apps/api/menu";
 
 export type MenuEntry =
-  | { text: string; action: () => void }
+  | { text: string; action: () => void; accelerator?: string }
   | { text: string; items: MenuEntry[] }
   | "separator";
 
@@ -12,7 +12,6 @@ type Predefined =
   | "HideOthers"
   | "ShowAll"
   | "Quit"
-  | "CloseWindow"
   | "Undo"
   | "Redo"
   | "Cut"
@@ -24,7 +23,7 @@ type Predefined =
   | "Fullscreen";
 
 type MenuOption =
-  | { text: string; action: () => void }
+  | { text: string; action: () => void; accelerator?: string }
   | { text: string; items: MenuOption[] }
   | { item: Predefined };
 
@@ -45,7 +44,7 @@ export async function showMenu(entries: MenuEntry[]): Promise<void> {
 
 /**
  * Replaces the app's menu bar: the standard macOS menus plus Ogam's
- * "Arquivo" items. Edit keeps Copy/Paste/Undo working in the webview.
+ * "Arquivo" items, which close the tab and the window themselves. Edit keeps Copy/Paste/Undo working in the webview.
  */
 export async function setAppMenu(file: MenuEntry[]): Promise<void> {
   const menu = await Menu.new({
@@ -64,7 +63,8 @@ export async function setAppMenu(file: MenuEntry[]): Promise<void> {
       },
       {
         text: "Arquivo",
-        items: [...file.map(toOption), item("Separator"), item("CloseWindow")],
+        // No predefined "Close Window": its Cmd+W would close the window, not the tab.
+        items: file.map(toOption),
       },
       {
         text: "Editar",
