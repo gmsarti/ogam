@@ -56,3 +56,10 @@ test("link input applies the URL to the selection", async () => {
   );
   expect(toMarkdownFile(editor)).toBe("[texto](https://ogam.dev) simples\n");
 });
+
+test("buttons are icons whose tooltip names the shortcut", async () => {
+  renderWithSelection("texto simples");
+  const bold = await screen.findByRole("button", { name: "Negrito" });
+  expect(bold.title).toBe("Negrito (⌘B)");
+  expect(bold.textContent).toBe("");
+});
