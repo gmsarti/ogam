@@ -755,6 +755,7 @@ test("comments on a selection from the bubble menu, then resolves it", async () 
     screen.getByRole("checkbox", { name: "Mostrar resolvidos" }),
   );
   expect(screen.getByRole("button", { name: "Reabrir" })).toBeTruthy();
+  expect(screen.getByText(/Resolvido/)).toBeTruthy();
 });
 
 test("a comment whose passage is gone is listed as sem âncora", async () => {
@@ -1072,6 +1073,9 @@ test("the outline lists the headings and moves the cursor to one", async () => {
   const outline = screen.getByRole("complementary", {
     name: "Estrutura do documento",
   });
+  expect(
+    within(outline).getByRole("heading", { name: "Estrutura" }),
+  ).toBeTruthy();
   // One panel at a time on the right.
   expect(
     screen.queryByRole("complementary", { name: "Comentários" }),
@@ -1421,15 +1425,16 @@ test("the references panel lists files linking here and opens them", async () =>
     "/livro/capitulos/um.md",
   );
   expect(await within(panel).findByText("ideias")).toBeTruthy();
+  expect(
+    within(panel).getByRole("heading", { name: "Quem cita · 1" }),
+  ).toBeTruthy();
 
   // Saving reloads the project (a new tree, as from Rust), which recomputes the list.
   docs.listProject.mockImplementation(() => Promise.resolve([...projectTree]));
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() => expect(docs.backlinks).toHaveBeenCalledTimes(2));
 
-  await user.click(
-    within(panel).getByRole("button", { name: "ver [[um]] já" }),
-  );
+  await user.click(within(panel).getByRole("button", { name: "ver um já" }));
   await waitFor(() =>
     expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
   );

@@ -14,14 +14,26 @@ export function Outline({ editor }: { editor: Editor }) {
   return (
     <aside
       aria-label="Estrutura do documento"
-      className="sticky top-0 max-h-screen w-64 shrink-0 self-start overflow-y-auto py-12 pr-4 text-sm"
+      className="sticky top-0 col-start-3 max-h-screen w-72 shrink-0 self-start overflow-y-auto py-12 pr-4 text-sm"
     >
+      <h2 className="mb-2 px-2 text-xs font-semibold tracking-wide text-muted uppercase">
+        Estrutura
+      </h2>
       {list.length === 0 && (
         <p className="text-muted">Nenhum título neste documento.</p>
       )}
       <ul>
         {list.map((h) => (
-          <li key={h.pos}>
+          <li key={h.pos} className="relative">
+            {/* One guide line per level, as in a tree. */}
+            {Array.from({ length: h.level - 1 }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden
+                style={{ left: `${i * 0.75 + 0.6}rem` }}
+                className="absolute inset-y-0 w-px bg-line"
+              />
+            ))}
             <button
               type="button"
               aria-current={h.pos === current ? "location" : undefined}

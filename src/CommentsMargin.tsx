@@ -137,16 +137,17 @@ export function CommentsMargin({
       key={c.id}
       aria-label={`Comentário de ${c.author}`}
       onClick={() => select(c)}
-      className={`cursor-pointer rounded-lg border border-line bg-surface p-3 text-sm shadow-lg ${c.resolved ? "opacity-60" : ""}`}
+      className={`cursor-pointer rounded-lg border border-line bg-surface p-3 text-sm shadow-lg ${c.resolved ? "text-muted" : "text-ink"}`}
     >
       <header className="text-xs">
         <span className="font-medium text-ink">{c.author}</span>
         <span className="text-muted"> · {relativeTime(c.created)}</span>
+        {c.resolved && <span className="text-muted"> · Resolvido</span>}
       </header>
       {!anchors.has(c.id) && (
         <p className="mt-1 truncate text-xs text-muted italic">“{c.quote}”</p>
       )}
-      <p className="mt-1 whitespace-pre-wrap text-ink">{c.body}</p>
+      <p className="mt-1 whitespace-pre-wrap">{c.body}</p>
       <div
         className="mt-2 -ml-2 flex gap-1 text-xs"
         onClick={(event) => event.stopPropagation()}
@@ -208,7 +209,10 @@ export function CommentsMargin({
   ].sort((a, b) => a.pos - b.pos);
 
   return (
-    <aside aria-label="Comentários" className="w-72 shrink-0 py-12 pr-4">
+    <aside
+      aria-label="Comentários"
+      className="col-start-3 w-72 shrink-0 py-12 pr-4"
+    >
       <label className="mb-2 flex items-center gap-2 text-xs text-muted">
         <input
           type="checkbox"
