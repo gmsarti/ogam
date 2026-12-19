@@ -23,6 +23,7 @@ vi.mock("./documents", () => ({
   createDailyNote: vi.fn(),
   createFile: vi.fn(),
   createFolder: vi.fn(),
+  createMarkdown: vi.fn(),
   deleteComment: vi.fn(),
   readComments: vi.fn(),
   setCommentResolved: vi.fn(),
@@ -882,6 +883,46 @@ test("Cmd+F finds in the file and Cmd+Alt+F replaces all", async () => {
 
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("search")).toBeNull();
+});
+
+test("first use offers tips and creates the sample project in a picked folder", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const start = screen.getByRole("region", { name: "Comece por aqui" });
+  expect(
+    within(within(start).getByRole("list", { name: "Dicas" }))
+      .getAllByRole("listitem")
+      .map((tip) => tip.textContent),
+  ).toEqual([
+    "⌘PAbre qualquer arquivo ou comando",
+    "[[Liga um documento a outro",
+    "⌘⇧DCria a entrada de hoje no Diário",
+  ]);
+
+  docs.pickFolder.mockResolvedValue("/docs");
+  docs.createFolder.mockResolvedValue("/docs/A Travessia");
+  docs.listProject.mockResolvedValue(projectTree);
+  await user.click(
+    within(start).getByRole("button", { name: "Abrir projeto de exemplo" }),
+  );
+  await screen.findByRole("navigation", { name: "Projeto" });
+  expect(docs.createFolder).toHaveBeenCalledWith(
+    "/docs",
+    "/docs",
+    "A Travessia",
+  );
+  expect(docs.createMarkdown).toHaveBeenCalledWith(
+    "/docs/A Travessia",
+    "Personagens/Helena.md",
+    expect.stringContaining("# Helena"),
+  );
+  expect(docs.addSection.mock.calls.map(([, s]) => s.kind)).toEqual([
+    "livro",
+    "verbete",
+    "diario",
+  ]);
+  expect(docs.listProject).toHaveBeenCalledWith("/docs/A Travessia");
+  expect(screen.queryByRole("region", { name: "Comece por aqui" })).toBeNull();
 });
 
 test("the start screen lists recent projects and reopens them", async () => {

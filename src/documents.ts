@@ -99,6 +99,16 @@ export async function createDailyNote(
   return path;
 }
 
+/** Creates `<root>/<file>` (`/`-separated) and its folders; an existing file is left untouched. */
+export async function createMarkdown(
+  root: string,
+  file: string,
+  content: string,
+): Promise<void> {
+  const path = await join(root, ...file.split("/"));
+  await invoke("create_markdown", { path, content });
+}
+
 export function createFile(
   root: string,
   folder: string,

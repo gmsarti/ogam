@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "./Button";
 import { relativeTime } from "./comments";
 import { fuzzyScore } from "./fuzzy";
 import { KIND_LABELS } from "./kinds";
@@ -13,6 +14,12 @@ import {
 } from "./icons";
 import type { RecentProject } from "./recent-projects";
 
+const TIPS: [string, string][] = [
+  ["⌘P", "Abre qualquer arquivo ou comando"],
+  ["[[", "Liga um documento a outro"],
+  ["⌘⇧D", "Cria a entrada de hoje no Diário"],
+];
+
 function folderName(root: string): string {
   return root.split(/[\\/]/).pop() ?? root;
 }
@@ -25,6 +32,7 @@ export function Welcome({
   openFile,
   openProject,
   forget,
+  openSample,
 }: {
   recent: RecentProject[];
   openFolder: () => void;
@@ -32,6 +40,7 @@ export function Welcome({
   openFile: () => void;
   openProject: (root: string) => void;
   forget: (root: string) => void;
+  openSample: () => void;
 }) {
   const [query, setQuery] = useState("");
   const shown = recent.filter(
@@ -81,6 +90,31 @@ export function Welcome({
         <FileIcon className="size-3.5" />
         Abrir arquivo…
       </button>
+
+      {recent.length === 0 && (
+        <section
+          aria-label="Comece por aqui"
+          className="mt-10 flex w-full max-w-xl flex-col items-center rounded-lg border border-dashed border-line-strong px-6 py-8"
+        >
+          <Logo className="size-12 opacity-30" />
+          <p className="mt-3 text-sm text-muted">
+            Seus projetos aparecerão aqui
+          </p>
+          <Button onClick={openSample} className="mt-4 text-sm">
+            Abrir projeto de exemplo
+          </Button>
+          <ul aria-label="Dicas" className="mt-6 space-y-2 text-sm">
+            {TIPS.map(([key, tip]) => (
+              <li key={key} className="flex items-center gap-3">
+                <kbd className="w-12 shrink-0 rounded bg-line py-0.5 text-center font-sans text-xs text-ink">
+                  {key}
+                </kbd>
+                <span className="text-muted">{tip}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {recent.length > 0 && (
         <section
