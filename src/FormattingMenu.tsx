@@ -98,7 +98,7 @@ export function FormattingMenu({ editor, onComment }: FormattingMenuProps) {
             aria-label="Estilo do bloco"
             value={state.heading}
             onChange={(event) => setHeading(Number(event.currentTarget.value))}
-            className="rounded bg-transparent px-1 py-1 text-sm text-ink hover:bg-line"
+            className="h-7 rounded bg-transparent px-2 text-sm text-ink hover:bg-line"
           >
             <option value={0}>Texto</option>
             <option value={1}>Título 1</option>
