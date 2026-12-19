@@ -13,7 +13,7 @@ import * as documents from "./documents";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { setAppMenu, showMenu, type MenuEntry } from "./context-menu";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { fireEvent } from "@testing-library/react";
+import { createEvent, fireEvent } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
 import { DEFAULT_SETTINGS, settings, updateSettings } from "./settings";
 
@@ -2329,4 +2329,214 @@ test("a project reopens with its tabs, the active one shown", async () => {
   expect(docs.readMarkdown).not.toHaveBeenCalledWith("/livro/capitulos/um.md");
   await userEvent.click(screen.getByRole("tab", { name: "um.md" }));
   await screen.findByText("Um");
+});
+
+/** A DataTransfer stand-in carrying `data` by type. */
+function transfer(data: Record<string, string>) {
+  return {
+    types: Object.keys(data),
+    getData: (type: string) => data[type] ?? "",
+    setData: vi.fn(),
+    effectAllowed: "",
+  };
+}
+
+async function runCommand(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    `>${name}`,
+  );
+  await user.keyboard("{Enter}");
+}
+
+async function openBothFiles(user: ReturnType<typeof userEvent.setup>) {
+  docs.readMarkdown.mockImplementation((p) =>
+    Promise.resolve(p.endsWith("um.md") ? "Um\n" : "Ideias\n"),
+  );
+  const sidebar = await openTestProject();
+  await user.click(within(sidebar).getByRole("button", { name: "um" }));
+  await screen.findByText("Um");
+  return sidebar;
+}
+
+const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
+
+test("dragging a tab reorders the tabs; dropping a sidebar file there opens it at that place", async () => {
+  const user = userEvent.setup();
+  const sidebar = await openBothFiles(user);
+  await user.keyboard("{Meta>}");
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await user.keyboard("{/Meta}");
+  await screen.findByText("Ideias");
+
+  const tab = (name: string) =>
+    screen.getByRole("tab", { name }).parentElement as HTMLElement;
+  const moving = transfer({ "application/x-ogam-tab": "" });
+  fireEvent.dragStart(tab("ideias.md"), { dataTransfer: moving });
+  const id = String((moving.setData.mock.calls[0] as [string, string])[1]);
+  const dropped = transfer({ "application/x-ogam-tab": id });
+  fireEvent.dragOver(tab("um.md"), { dataTransfer: dropped });
+  fireEvent.drop(tab("um.md"), { dataTransfer: dropped });
+  expect(tabNames()).toEqual(["ideias.md", "um.md"]);
+  // The tab order is kept for the next time the project opens.
+  expect(
+    JSON.parse(localStorage.getItem("ogam.tabs:/livro") ?? "{}").paths,
+  ).toEqual(["/livro/ideias.md", "/livro/capitulos/um.md"]);
+
+  // A sidebar file dropped before the first tab: already open, it moves and gets the focus.
+  const file = transfer({
+    "text/plain": "/livro/capitulos/um.md",
+    "application/x-ogam-file": "/livro/capitulos/um.md",
+  });
+  fireEvent.dragOver(tab("ideias.md"), { dataTransfer: file });
+  fireEvent.drop(tab("ideias.md"), { dataTransfer: file });
+  await waitFor(() => expect(tabNames()).toEqual(["um.md", "ideias.md"]));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("tab", { name: "um.md" }).getAttribute("aria-selected"),
+    ).toBe("true"),
+  );
+});
+
+test("dragging a sidebar file onto the tab bar opens it in a new tab", async () => {
+  const user = userEvent.setup();
+  const sidebar = await openBothFiles(user);
+  const data = transfer({});
+  fireEvent.dragStart(
+    within(sidebar)
+      .getByRole("button", { name: "ideias" })
+      .closest("li") as HTMLElement,
+    { dataTransfer: data },
+  );
+  expect(data.setData).toHaveBeenCalledWith(
+    "application/x-ogam-file",
+    "/livro/ideias.md",
+  );
+
+  const bar = screen.getByRole("tablist", { name: "Abas" });
+  const dropped = transfer({ "application/x-ogam-file": "/livro/ideias.md" });
+  fireEvent.dragOver(bar, { dataTransfer: dropped });
+  fireEvent.drop(bar, { dataTransfer: dropped });
+  await screen.findByText("Ideias");
+  expect(tabNames()).toEqual(["um.md", "ideias.md"]);
+});
+
+test("a split shows two documents; the focus follows the pane and closing one keeps its tab", async () => {
+  const user = userEvent.setup();
+  const sidebar = await openBothFiles(user);
+  await runCommand(user, "Dividir à direita");
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Editor" })).toHaveLength(2),
+  );
+  // The new pane takes a file from the sidebar; the first keeps showing its own.
+  await user.click(within(sidebar).getByRole("button", { name: "ideias" }));
+  await screen.findByText("Ideias");
+  expect(screen.getByText("Um")).toBeTruthy();
+  expect(tabNames()).toEqual(["um.md", "ideias.md"]);
+  const [left, right] = screen.getAllByRole("textbox", { name: "Editor" });
+  expect(right.textContent).toBe("Ideias");
+
+  // Typing in the left pane focuses it; leaving the right one saved nothing new.
+  await user.click(left);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("tab", { name: "um.md" }).getAttribute("aria-selected"),
+    ).toBe("true"),
+  );
+  act(() => {
+    (left as HTMLElement & { editor: Editor }).editor.commands.focus("end");
+  });
+  await user.keyboard(" mais");
+  await user.click(right);
+  await waitFor(() =>
+    expect(docs.writeMarkdown).toHaveBeenCalledWith(
+      "/livro/capitulos/um.md",
+      "Um mais\n",
+    ),
+  );
+  expect(
+    screen
+      .getByRole("tab", { name: "ideias.md" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+
+  // Keyboard resizing of the divider.
+  const divider = screen.getByRole("separator", {
+    name: "Redimensionar painéis",
+  });
+  expect(divider.getAttribute("aria-valuenow")).toBe("50");
+  fireEvent.keyDown(divider, { key: "ArrowRight" });
+  expect(divider.getAttribute("aria-valuenow")).toBe("55");
+
+  // The disk now has what was saved.
+  docs.readMarkdown.mockImplementation((p) =>
+    Promise.resolve(p.endsWith("um.md") ? "Um mais\n" : "Ideias\n"),
+  );
+  await user.click(screen.getByRole("button", { name: "Fechar painel 2" }));
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Editor" })).toHaveLength(1),
+  );
+  // The tab of the closed pane stays, hidden.
+  expect(tabNames()).toEqual(["um.md", "ideias.md"]);
+  expect(screen.getByText("Um mais")).toBeTruthy();
+});
+
+test("a file dropped on the right edge of the text opens beside it, up to three panes", async () => {
+  const user = userEvent.setup();
+  await openBothFiles(user);
+  const pane = screen
+    .getByRole("textbox", { name: "Editor" })
+    .closest("section") as HTMLElement;
+  const dropped = transfer({ "application/x-ogam-file": "/livro/ideias.md" });
+  // jsdom has no layout: the pane is given a box.
+  pane.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+  const over = createEvent.dragOver(pane, { dataTransfer: dropped });
+  // jsdom's drag events carry no coordinates.
+  Object.defineProperty(over, "clientX", { value: 90 });
+  fireEvent(pane, over);
+  const zone = screen.getByTestId("pane-drop");
+  expect(zone.textContent).toBe("Abrir à direita");
+  fireEvent.drop(zone, { dataTransfer: dropped });
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Editor" })).toHaveLength(2),
+  );
+  expect(
+    screen
+      .getAllByRole("textbox", { name: "Editor" })
+      .map((e) => e.textContent),
+  ).toEqual(["Um", "Ideias"]);
+
+  await runCommand(user, "Dividir à direita");
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Editor" })).toHaveLength(3),
+  );
+  await user.keyboard("{Meta>}p{/Meta}");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar arquivos ou comandos" }),
+    ">Dividir",
+  );
+  expect(
+    screen.queryByRole("option", { name: /Dividir à direita/ }),
+  ).toBeNull();
+});
+
+test("the spell checker switched in one pane applies to the others", async () => {
+  const user = userEvent.setup();
+  await openBothFiles(user);
+  await runCommand(user, "Dividir à direita");
+  await waitFor(() =>
+    expect(screen.getAllByRole("textbox", { name: "Editor" })).toHaveLength(2),
+  );
+  await runCommand(user, "corretor");
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole("textbox", { name: "Editor" })
+        .map((e) => e.getAttribute("spellcheck")),
+    ).toEqual(["false", "false"]),
+  );
 });

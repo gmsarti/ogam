@@ -54,3 +54,28 @@ export function stepTab(
   );
   return tabs[(at + step + tabs.length * Math.abs(step)) % tabs.length];
 }
+
+// Drag types, so the editor never takes a dragged file or tab for text to insert.
+export const FILE_DRAG = "application/x-ogam-file";
+export const TAB_DRAG = "application/x-ogam-tab";
+
+/** Moves tab `id` so it lands before the tab now at `index` (`tabs.length` for the end). */
+export function moveTab(tabs: Tab[], id: number, index: number): Tab[] {
+  const from = tabs.findIndex((t) => t.id === id);
+  if (from < 0) return tabs;
+  const rest = tabs.filter((t) => t.id !== id);
+  const at = from < index ? index - 1 : index;
+  return [...rest.slice(0, at), tabs[from], ...rest.slice(at)];
+}
+
+/** Shifts `delta` (a fraction of the row) from pane `i + 1` to pane `i`; neither gets under `min`. */
+export function resizePanes(
+  sizes: number[],
+  i: number,
+  delta: number,
+  min = 0.15,
+): number[] {
+  const pair = sizes[i] + sizes[i + 1];
+  const left = Math.min(Math.max(sizes[i] + delta, min), pair - min);
+  return sizes.map((s, j) => (j === i ? left : j === i + 1 ? pair - left : s));
+}

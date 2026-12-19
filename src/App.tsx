@@ -1,8 +1,16 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   addSection,
   backlinks,
@@ -42,7 +50,7 @@ import {
 } from "./export";
 import { quoteSelection } from "./comments";
 import { CommentsMargin, type Draft } from "./CommentsMargin";
-import { setAppMenu } from "./context-menu";
+import { setAppMenu, showMenu } from "./context-menu";
 import { FindBar } from "./FindBar";
 import { FormattingMenu } from "./FormattingMenu";
 import { files } from "./fuzzy";
@@ -68,7 +76,7 @@ import { tagList, type Tag } from "./tags";
 import { ProjectSearch } from "./ProjectSearch";
 import { toBrowserUrl } from "./links";
 import { Sidebar, type SidebarActions } from "./Sidebar";
-import { setSpellcheck, spellcheckOn } from "./spellcheck";
+import { matchSpellcheck, setSpellcheck, spellcheckOn } from "./spellcheck";
 import {
   forgetProject,
   recentProjects,
@@ -77,7 +85,16 @@ import {
 import { findMatches, setSearch, type SearchQuery } from "./search";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState } from "@tiptap/pm/state";
-import { savedTabs, saveTabs, stepTab, type Tab } from "./tabs";
+import {
+  FILE_DRAG,
+  moveTab,
+  resizePanes,
+  savedTabs,
+  saveTabs,
+  stepTab,
+  TAB_DRAG,
+  type Tab,
+} from "./tabs";
 import { StatusBar } from "./StatusBar";
 import { saveStatus, type SaveState } from "./save-status";
 import { Versions } from "./Versions";
@@ -85,11 +102,12 @@ import { ImageViewer } from "./ImageViewer";
 import { GoalPrompt } from "./GoalPrompt";
 import { documentGoal, setDocumentGoal } from "./goals";
 import { SettingsDialog } from "./SettingsDialog";
-import { updateSettings, useSettings } from "./settings";
+import { settings, updateSettings, useSettings } from "./settings";
 import { Welcome } from "./Welcome";
 import { WikiLinkPreview } from "./WikiLinkPreview";
 import { createSampleProject } from "./sample-project";
 import {
+  matchWritingModes,
   toggleWritingMode,
   writingModes,
   type WritingMode,
@@ -109,6 +127,12 @@ function within(path: string | null, entry: string): path is string {
       path.startsWith(`${entry}/`) ||
       path.startsWith(`${entry}\\`))
   );
+}
+
+/** A tab or a sidebar file is being dragged (its data is only readable on drop). */
+function draggedHere(event: ReactDragEvent): boolean {
+  const types = Array.from(event.dataTransfer.types);
+  return types.includes(TAB_DRAG) || types.includes(FILE_DRAG);
 }
 
 const iconButton =
@@ -174,7 +198,18 @@ interface Parked {
   scroll: number;
   saved: string;
   disk: string | null;
+  // The editor it came from: a state only fits the editor that made it.
+  editor: number;
 }
+
+interface Pane {
+  editor: number;
+  tab: number | null;
+  // Share of the row's width.
+  size: number;
+}
+
+const ONE_PANE: Pane[] = [{ editor: 0, tab: null, size: 1 }];
 
 function App() {
   const [path, setPathState] = useState<string | null>(null);
@@ -201,11 +236,42 @@ function App() {
   const activeTab = useRef<number | null>(null);
   const nextTab = useRef(1);
   const parked = useRef(new Map<number, Parked>());
-  const scroller = useRef<HTMLElement>(null);
+  // What a visible, unfocused pane's document was last saved as.
+  const shown = useRef(
+    new Map<number, { saved: string; disk: string | null }>(),
+  );
+  const scrollers = useRef<(HTMLElement | null)[]>([null, null, null]);
   function updateTabs(next: Tab[]) {
     tabsRef.current = next;
     setTabs({ list: next, active: activeTab.current });
+    // A pane whose tab closed closes with it.
+    const kept = panesRef.current.filter(
+      (p) =>
+        p.editor === focusedRef.current || next.some((t) => t.id === p.tab),
+    );
+    if (kept.length !== panesRef.current.length) updatePanes(kept);
   }
+  // Side by side, left to right; the focused pane's tab is `activeTab`, not its `tab`.
+  const panesRef = useRef<Pane[]>(ONE_PANE);
+  const [panes, setPanes] = useState(ONE_PANE);
+  function updatePanes(next: Pane[]) {
+    const total = next.reduce((sum, p) => sum + p.size, 0);
+    const list = next.map((p) => ({ ...p, size: p.size / total }));
+    panesRef.current = list;
+    setPanes(list);
+  }
+  const focusedRef = useRef(0);
+  const [focused, setFocusedState] = useState(0);
+  function setFocused(index: number) {
+    focusedRef.current = index;
+    setFocusedState(index);
+  }
+  const paneRow = useRef<HTMLElement>(null);
+  const [tabDrop, setTabDrop] = useState<number | null>(null);
+  const [paneDrop, setPaneDrop] = useState<{
+    editor: number;
+    right: boolean;
+  } | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -246,24 +312,28 @@ function App() {
     "idle",
   );
   const hasRecovery = useRef(false);
-  const { autosave: autosaveOn, dailyGoal: daily } = useSettings();
+  const prefs = useSettings();
+  const { autosave: autosaveOn, dailyGoal: daily } = prefs;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [goalPrompt, setGoalPrompt] = useState<"document" | "daily" | null>(
     null,
   );
-  const editor = useEditor({
+  // One editor per pane (at most three); the focused one is `editor`, and the rest of the app follows it.
+  const editorOptions = (index: number) => ({
     extensions: editorExtensions,
     content: "",
-    contentType: "markdown",
-    onUpdate: ({ editor: e }) =>
-      setDirty(toMarkdownFile(e) !== savedMarkdown.current),
+    contentType: "markdown" as const,
+    onUpdate: ({ editor: e }: { editor: Editor }) => {
+      if (index === focusedRef.current)
+        setDirty(toMarkdownFile(e) !== savedMarkdown.current);
+    },
     editorProps: {
       attributes: { class: "ogam-editor", "aria-label": "Editor" },
       // Keeps a match scrolled to the top out from under the floating find bar.
       scrollMargin: { top: 80, right: 5, bottom: 5, left: 5 },
       handleDOMEvents: {
         // Cmd/Ctrl+click opens the link; on mousedown, before the cursor moves in and reveals it.
-        mousedown: (_view, event) => {
+        mousedown: (_view: unknown, event: MouseEvent) => {
           if (!(event.metaKey || event.ctrlKey)) return false;
           const anchor =
             event.target instanceof Element ? event.target.closest("a") : null;
@@ -276,6 +346,30 @@ function App() {
       },
     },
   });
+  const editors = [
+    useEditor(editorOptions(0)),
+    useEditor(editorOptions(1)),
+    useEditor(editorOptions(2)),
+  ];
+  const editor = editors[focused];
+  // The focused editor now, for steps that run before the next render catches up.
+  const cur = () => editors[focusedRef.current];
+
+  /** The spell checker and writing modes are switched in the focused editor; the others follow. */
+  function matchSettings(target: Editor) {
+    const { spellcheck, focus, typewriter, typography } = settings();
+    if (spellcheckOn(target.state) !== spellcheck)
+      target.view.dispatch(matchSpellcheck(target.state, spellcheck));
+    const modes = writingModes(target.state);
+    if (
+      modes.focus !== focus ||
+      modes.typewriter !== typewriter ||
+      modes.typography !== typography
+    )
+      target.view.dispatch(
+        matchWritingModes(target.state, { focus, typewriter, typography }),
+      );
+  }
 
   async function confirmDiscard(): Promise<boolean> {
     if (!dirty || (docPath.current !== null && (await autosave()))) return true;
@@ -388,8 +482,8 @@ function App() {
   }
 
   /** Replaces the text without an undo step: Cmd+Z must not bring back another file's text. */
-  function replaceText(markdown: string) {
-    editor
+  function replaceText(markdown: string, target = cur()) {
+    target
       .chain()
       .command(({ tr }) => {
         tr.setMeta("addToHistory", false);
@@ -412,7 +506,7 @@ function App() {
       picked,
     );
     replaceText(fromMarkdownFile(content));
-    savedMarkdown.current = toMarkdownFile(editor);
+    savedMarkdown.current = toMarkdownFile(cur());
     diskText.current = content;
     dropRecovery();
     setPath(picked);
@@ -428,7 +522,7 @@ function App() {
   /** An empty untitled document in the active tab. */
   function blankEditor() {
     replaceText("");
-    savedMarkdown.current = toMarkdownFile(editor);
+    savedMarkdown.current = toMarkdownFile(cur());
     diskText.current = null;
     dropRecovery();
     setPath(null);
@@ -454,8 +548,10 @@ function App() {
 
   function closeTabs() {
     parked.current.clear();
+    shown.current.clear();
     activeTab.current = null;
     updateTabs([]);
+    updatePanes([{ editor: focusedRef.current, tab: null, size: 1 }]);
   }
 
   /** Hides the active tab, already saved by `confirmDiscard`; the next text shown opens a new tab. */
@@ -464,12 +560,13 @@ function App() {
     if (id === null) return;
     activeTab.current = null;
     // Edits the user chose to discard are not kept: the tab reopens from disk.
-    if (toMarkdownFile(editor) !== savedMarkdown.current) return;
+    if (toMarkdownFile(cur()) !== savedMarkdown.current) return;
     parked.current.set(id, {
-      state: editor.state,
-      scroll: scroller.current?.scrollTop ?? 0,
+      state: cur().state,
+      scroll: scrollers.current[focusedRef.current]?.scrollTop ?? 0,
       saved: savedMarkdown.current,
       disk: diskText.current,
+      editor: focusedRef.current,
     });
   }
 
@@ -478,6 +575,9 @@ function App() {
     const from = activeTab.current;
     const tab = tabsRef.current.find((t) => t.id === id);
     if (tab === undefined || id === from) return;
+    // Shown in another pane: go there.
+    const pane = otherPane(id);
+    if (pane !== undefined) return focusPane(pane.editor);
     if (!(await confirmDiscard())) return;
     let content: string | null = null;
     if (tab.path !== null) {
@@ -500,9 +600,11 @@ function App() {
       updateTabs(tabsRef.current.filter((t) => t.id !== from));
     } else park();
     activeTab.current = id;
-    const kept = parked.current.get(id);
+    const parkedHere = parked.current.get(id);
     parked.current.delete(id);
-    // Changed outside the Ogam while hidden (or never shown): read afresh.
+    const kept =
+      parkedHere?.editor === focusedRef.current ? parkedHere : undefined;
+    // Changed outside the Ogam while hidden, never shown, or hidden from another pane: read afresh.
     if (tab.path !== null && content !== null && kept?.disk !== content)
       return show(tab.path, content);
     if (kept === undefined) {
@@ -514,9 +616,12 @@ function App() {
       project !== null && within(tab.path, project.root) ? project.root : null,
       tab.path,
     );
-    editor.view.updateState(kept.state);
+    const target = cur();
+    target.view.updateState(kept.state);
+    // Settings changed while it was hidden.
+    matchSettings(target);
     // An empty step, so the panels and menus that follow the editor redraw.
-    editor.view.dispatch(editor.state.tr);
+    target.view.dispatch(target.state.tr);
     savedMarkdown.current = kept.saved;
     diskText.current = kept.disk;
     setPath(tab.path);
@@ -524,7 +629,8 @@ function App() {
     setSaveState("idle");
     setDraft(null);
     setPastStart(true);
-    if (scroller.current !== null) scroller.current.scrollTop = kept.scroll;
+    const scroller = scrollers.current[focusedRef.current];
+    if (scroller) scroller.scrollTop = kept.scroll;
   }
 
   async function closeTab(id: number) {
@@ -533,8 +639,20 @@ function App() {
     if (at < 0) return;
     if (id !== activeTab.current) {
       parked.current.delete(id);
+      shown.current.delete(id);
       updateTabs(list.filter((t) => t.id !== id));
       return;
+    }
+    // In a split, the pane closes with its tab.
+    if (panesRef.current.length > 1) {
+      if (!(await confirmDiscard())) return;
+      const neighbor = neighborPane(focusedRef.current);
+      activeTab.current = null;
+      updateTabs(list.filter((t) => t.id !== id));
+      updatePanes(
+        panesRef.current.filter((p) => p.editor !== focusedRef.current),
+      );
+      return enterPane(neighbor);
     }
     const next = list[at + 1] ?? list[at - 1];
     if (next !== undefined) return switchTab(next.id, true);
@@ -548,6 +666,229 @@ function App() {
     blankEditor();
     ensureTab();
     setPastStart(true);
+  }
+
+  /** The unfocused pane showing tab `id`, if any. */
+  function otherPane(id: number): Pane | undefined {
+    return panesRef.current.find(
+      (p) => p.editor !== focusedRef.current && p.tab === id,
+    );
+  }
+
+  /** The pane that takes the focus when pane `index` closes: its left neighbor, else its right. */
+  function neighborPane(index: number): Pane {
+    const list = panesRef.current;
+    const at = list.findIndex((p) => p.editor === index);
+    return list[at - 1] ?? list[at + 1];
+  }
+
+  /** Keeps the focused pane's document as it is, still visible, for another pane to take the focus. */
+  function leavePane() {
+    const id = activeTab.current;
+    updatePanes(
+      panesRef.current.map((p) =>
+        p.editor === focusedRef.current ? { ...p, tab: id } : p,
+      ),
+    );
+    if (id !== null)
+      shown.current.set(id, {
+        saved: savedMarkdown.current,
+        disk: diskText.current,
+      });
+  }
+
+  /** Gives the focus to a pane: its document becomes the one the app works on. */
+  async function enterPane(pane: Pane) {
+    setFocused(pane.editor);
+    activeTab.current = pane.tab;
+    const tab = tabsRef.current.find((t) => t.id === pane.tab);
+    const kept = pane.tab === null ? undefined : shown.current.get(pane.tab);
+    if (pane.tab !== null) shown.current.delete(pane.tab);
+    const file = tab?.path ?? null;
+    setImageContext(
+      project !== null && within(file, project.root) ? project.root : null,
+      file,
+    );
+    savedMarkdown.current = kept?.saved ?? toMarkdownFile(cur());
+    diskText.current = kept?.disk ?? null;
+    setPath(file);
+    setDirty(toMarkdownFile(cur()) !== savedMarkdown.current);
+    setSaveState("idle");
+    setDraft(null);
+    setPastStart(true);
+    if (file === null) return;
+    // Changed outside the Ogam while it was not focused.
+    const content = await readMarkdown(file).catch(() => null);
+    if (
+      content !== null &&
+      content !== diskText.current &&
+      activeTab.current === pane.tab
+    )
+      show(file, content);
+  }
+
+  async function focusPane(index: number) {
+    const pane = panesRef.current.find((p) => p.editor === index);
+    if (pane === undefined || index === focusedRef.current) return;
+    if (!(await confirmDiscard())) {
+      cur().view.focus();
+      return;
+    }
+    leavePane();
+    await enterPane(pane);
+  }
+
+  /** Opens a pane right of pane `after` with a tab, a file or (null) an empty document. */
+  async function openInNewPane(
+    what: { tab: number } | { file: string } | null,
+    after = focusedRef.current,
+  ) {
+    const free = [0, 1, 2].find(
+      (i) => !panesRef.current.some((p) => p.editor === i),
+    );
+    if (free === undefined) return;
+    const id =
+      what === null
+        ? undefined
+        : "tab" in what
+          ? what.tab
+          : tabsRef.current.find((t) => t.path === what.file)?.id;
+    // A document is shown once: one already in view gets the focus instead.
+    if (
+      id !== undefined &&
+      (id === activeTab.current || otherPane(id) !== undefined)
+    )
+      return switchTab(id);
+    if (!(await confirmDiscard())) return;
+    const tab = tabsRef.current.find((t) => t.id === id);
+    const file =
+      tab !== undefined
+        ? tab.path
+        : what !== null && "file" in what
+          ? what.file
+          : null;
+    const content = file === null ? null : await readMarkdown(file);
+    leavePane();
+    const list = [...panesRef.current];
+    const at = list.findIndex((p) => p.editor === after);
+    const half = list[at].size / 2;
+    list[at] = { ...list[at], size: half };
+    list.splice(at + 1, 0, { editor: free, tab: null, size: half });
+    updatePanes(list);
+    setFocused(free);
+    activeTab.current = tab?.id ?? null;
+    if (tab !== undefined) parked.current.delete(tab.id);
+    if (file !== null && content !== null) show(file, content);
+    else {
+      blankEditor();
+      ensureTab();
+      setPastStart(true);
+    }
+  }
+
+  /** Closes a pane; its tab stays open, hidden. */
+  async function closePane(index: number) {
+    if (panesRef.current.length < 2) return;
+    if (index === focusedRef.current) {
+      if (!(await confirmDiscard())) return;
+      park();
+      const neighbor = neighborPane(index);
+      updatePanes(panesRef.current.filter((p) => p.editor !== index));
+      return enterPane(neighbor);
+    }
+    const pane = panesRef.current.find((p) => p.editor === index);
+    const kept = pane?.tab == null ? undefined : shown.current.get(pane.tab);
+    if (pane?.tab != null && kept !== undefined) {
+      shown.current.delete(pane.tab);
+      parked.current.set(pane.tab, {
+        ...kept,
+        state: editors[index].state,
+        scroll: scrollers.current[index]?.scrollTop ?? 0,
+        editor: index,
+      });
+    }
+    updatePanes(panesRef.current.filter((p) => p.editor !== index));
+  }
+
+  /** A tab or a sidebar file dropped on the tab bar, before the tab at `index`. */
+  function dropOnTabs(data: DataTransfer, index: number) {
+    const dragged = data.getData(TAB_DRAG);
+    if (dragged !== "") {
+      updateTabs(moveTab(tabsRef.current, Number(dragged), index));
+      return;
+    }
+    const file = data.getData(FILE_DRAG);
+    if (file === "") return;
+    void run(async () => {
+      const open = tabsRef.current.find((t) => t.path === file);
+      if (open === undefined) await openFromSidebar(file, true);
+      const tab = tabsRef.current.find((t) => t.path === file);
+      if (tab === undefined) return;
+      updateTabs(moveTab(tabsRef.current, tab.id, index));
+      if (open !== undefined) await switchTab(tab.id);
+    });
+  }
+
+  /** A tab or a sidebar file dropped on a pane: beside it on the right edge, else in it. */
+  function dropOnPane(data: DataTransfer, index: number, right: boolean) {
+    const dragged = data.getData(TAB_DRAG);
+    const file = data.getData(FILE_DRAG);
+    const what: { tab: number } | { file: string } | null =
+      dragged !== "" ? { tab: Number(dragged) } : file !== "" ? { file } : null;
+    if (what === null) return;
+    void run(async () => {
+      if (right) return openInNewPane(what, index);
+      await focusPane(index);
+      if (focusedRef.current !== index) return;
+      if ("tab" in what) await switchTab(what.tab);
+      else await openFromSidebar(what.file);
+    });
+  }
+
+  function startResize(i: number, event: ReactPointerEvent) {
+    const width = paneRow.current?.getBoundingClientRect().width ?? 0;
+    if (width === 0) return;
+    let last = event.clientX;
+    const move = (e: PointerEvent) => {
+      const sizes = resizePanes(
+        panesRef.current.map((p) => p.size),
+        i,
+        (e.clientX - last) / width,
+      );
+      last = e.clientX;
+      updatePanes(panesRef.current.map((p, j) => ({ ...p, size: sizes[j] })));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  function nudgePanes(i: number, delta: number) {
+    const sizes = resizePanes(
+      panesRef.current.map((p) => p.size),
+      i,
+      delta,
+    );
+    updatePanes(panesRef.current.map((p, j) => ({ ...p, size: sizes[j] })));
+  }
+
+  function tabMenu(tab: Tab) {
+    const hidden =
+      tab.id !== activeTab.current && otherPane(tab.id) === undefined;
+    void showMenu([
+      ...(hidden && panesRef.current.length < 3
+        ? [
+            {
+              text: "Abrir à direita",
+              action: () => void run(() => openInNewPane({ tab: tab.id })),
+            },
+          ]
+        : []),
+      { text: "Fechar aba", action: () => void run(() => closeTab(tab.id)) },
+    ]).catch((err: unknown) => console.error("menu", err));
   }
 
   // Closes the documents and the project (asking about unsaved changes).
@@ -858,9 +1199,28 @@ function App() {
     deleteRecovery().catch((err: unknown) => console.error("recovery", err));
   }
 
-  /** Refreshes the tree and the open file after changes made outside the app. */
+  /** Refreshes the tree and the open files after changes made outside the app. */
   async function diskChanged(paths: string[]) {
     if (project !== null) await openProject(project.root);
+    // Unfocused panes have no unsaved edits (leaving a pane saves it): reload them quietly.
+    for (const pane of panesRef.current) {
+      const tab = tabsRef.current.find((t) => t.id === pane.tab);
+      const kept = tab === undefined ? undefined : shown.current.get(tab.id);
+      if (
+        pane.editor === focusedRef.current ||
+        tab?.path == null ||
+        kept === undefined ||
+        !paths.includes(tab.path)
+      )
+        continue;
+      const content = await readMarkdown(tab.path).catch(() => null);
+      if (content === null || content === kept.disk) continue;
+      replaceText(fromMarkdownFile(content), editors[pane.editor]);
+      shown.current.set(tab.id, {
+        saved: toMarkdownFile(editors[pane.editor]),
+        disk: content,
+      });
+    }
     // Read after the await: the user may have opened another file meanwhile.
     const open = docPath.current;
     if (open === null || !paths.includes(open)) return;
@@ -1072,6 +1432,22 @@ function App() {
       : []),
     { label: "Novo documento", shortcut: "⌘N", run: () => void run(newFile) },
     { label: "Nova aba", shortcut: "⌘T", run: () => void run(newTab) },
+    ...(panes.length < 3
+      ? [
+          {
+            label: "Dividir à direita",
+            run: () => void run(() => openInNewPane(null)),
+          },
+        ]
+      : []),
+    ...(panes.length > 1
+      ? [
+          {
+            label: "Fechar painel",
+            run: () => void run(() => closePane(focused)),
+          },
+        ]
+      : []),
     ...(tabs.active !== null
       ? [
           {
@@ -1251,6 +1627,12 @@ function App() {
     };
   }, [editor]);
 
+  const syncSettings = useEffectEvent(() => editors.forEach(matchSettings));
+  useEffect(
+    () => syncSettings(),
+    [prefs.spellcheck, prefs.focus, prefs.typewriter, prefs.typography],
+  );
+
   // Titled tabs inside the project come back with it.
   useEffect(() => {
     if (project === null) return;
@@ -1399,14 +1781,57 @@ function App() {
               role="tablist"
               aria-label="Abas"
               className="flex min-w-0 items-center gap-1 overflow-x-auto"
+              onDragOver={(event) => {
+                if (!draggedHere(event)) return;
+                event.preventDefault();
+                setTabDrop(tabs.list.length);
+              }}
+              onDragLeave={(event) => {
+                if (
+                  !(event.relatedTarget instanceof Node) ||
+                  !event.currentTarget.contains(event.relatedTarget)
+                )
+                  setTabDrop(null);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                const at = tabDrop ?? tabs.list.length;
+                setTabDrop(null);
+                dropOnTabs(event.dataTransfer, at);
+              }}
             >
-              {tabs.list.map((tab) => {
+              {tabs.list.map((tab, index) => {
                 const active = tab.id === tabs.active;
+                // Shown in another pane of a split.
+                const inView = panes.some(
+                  (p) => p.editor !== focused && p.tab === tab.id,
+                );
                 const name = fileName(tab.path);
                 return (
                   <div
                     key={tab.id}
-                    className={`group flex max-w-48 min-w-0 shrink-0 items-center gap-1 rounded-md py-1 pr-1 pl-2.5 ${active ? "bg-line/60" : "text-muted hover:bg-line/40"}`}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(TAB_DRAG, String(tab.id));
+                      event.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => setTabDrop(null)}
+                    onDragOver={(event) => {
+                      if (!draggedHere(event)) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const box = event.currentTarget.getBoundingClientRect();
+                      setTabDrop(
+                        index +
+                          (event.clientX > box.left + box.width / 2 ? 1 : 0),
+                      );
+                    }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      tabMenu(tab);
+                    }}
+                    // The inset line on the left marks where a dragged tab or file lands.
+                    className={`group flex max-w-48 min-w-0 shrink-0 items-center gap-1 rounded-md py-1 pr-1 pl-2.5 ${active ? "bg-line/60" : inView ? "bg-line/30" : "text-muted hover:bg-line/40"} ${tabDrop === index ? "shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
                   >
                     <button
                       type="button"
@@ -1444,7 +1869,7 @@ function App() {
                 aria-label="Nova aba"
                 title="Nova aba (⌘T)"
                 onClick={() => void run(newTab)}
-                className={iconButton}
+                className={`${iconButton} ${tabDrop === tabs.list.length ? "shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
               >
                 <PlusIcon className="size-3.5" />
               </button>
@@ -1557,72 +1982,165 @@ function App() {
             />
           </div>
         )}
-        {/* Hidden, not unmounted: the editor keeps its state behind the start screen. */}
-        <main
-          ref={scroller}
-          hidden={blank}
-          className="relative flex-1 overflow-y-auto"
-        >
-          {find !== null && (
-            // h-0: the bar floats over the text instead of pushing it down.
-            <div className="sticky top-3 z-20 flex h-0 items-start justify-end px-4">
-              <FindBar
-                editor={editor}
-                withReplace={find.replace}
-                focus={find.focus}
-                query={find.query}
-                onClose={closeFind}
-              />
-            </div>
-          )}
-          {/* The text stays centred; an open panel (third column) moves it only when space runs out. */}
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,48rem)_1fr]">
-            <EditorContent
-              editor={editor}
-              className="col-start-2 min-w-0 px-8 py-12"
-            />
-            {panel === "outline" && <Outline editor={editor} />}
-            {project !== null &&
-              path !== null &&
-              commentRoot !== null &&
-              panel === "backlinks" && (
-                <Backlinks
-                  root={commentRoot}
-                  path={path}
-                  entries={project.entries}
-                  open={(file) => void run(() => openFromSidebar(file))}
-                />
-              )}
-            {commentRoot !== null && panel === "comments" && (
-              <CommentsMargin
-                key={path}
-                editor={editor}
-                root={commentRoot}
-                path={path ?? ""}
-                draft={draft}
-                closeDraft={() => setDraft(null)}
-                run={run}
-              />
-            )}
-          </div>
-          {project !== null && commentRoot !== null && (
-            <LinkSuggest
-              editor={editor}
-              root={project.root}
-              entries={project.entries}
-            />
-          )}
-          <WikiLinkPreview
-            editor={editor}
-            resolve={(name) => {
-              const targets = linkTargets();
-              return targets === null ? null : resolveLink(targets, name);
-            }}
-          />
-          <FormattingMenu
-            editor={editor}
-            onComment={commentRoot === null ? undefined : startComment}
-          />
+        {/* Hidden, not unmounted: the editors keep their state behind the start screen. */}
+        <main ref={paneRow} hidden={blank} className="flex min-w-0 flex-1">
+          {panes.map((pane, i) => {
+            const isFocused = pane.editor === focused;
+            const drop = paneDrop?.editor === pane.editor ? paneDrop : null;
+            const overPane = (event: ReactDragEvent) => {
+              if (!draggedHere(event)) return;
+              event.preventDefault();
+              const box = event.currentTarget.getBoundingClientRect();
+              setPaneDrop({
+                editor: pane.editor,
+                right:
+                  panes.length < 3 &&
+                  event.clientX > box.left + box.width * 0.7,
+              });
+            };
+            return (
+              <Fragment key={pane.editor}>
+                {i > 0 && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Redimensionar painéis"
+                    aria-valuenow={Math.round(panes[i - 1].size * 100)}
+                    tabIndex={0}
+                    onPointerDown={(event) => startResize(i - 1, event)}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowLeft") nudgePanes(i - 1, -0.05);
+                      if (event.key === "ArrowRight") nudgePanes(i - 1, 0.05);
+                    }}
+                    className="w-1 shrink-0 cursor-col-resize bg-line hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none"
+                  />
+                )}
+                <section
+                  aria-label={panes.length > 1 ? `Painel ${i + 1}` : undefined}
+                  style={{ flexGrow: pane.size, flexBasis: 0 }}
+                  // A line on top marks the focused pane of a split.
+                  className={`relative min-w-0 border-t-2 ${panes.length > 1 && isFocused ? "border-accent" : "border-transparent"}`}
+                  onFocus={() => {
+                    if (!isFocused) void run(() => focusPane(pane.editor));
+                  }}
+                  onDragOver={overPane}
+                >
+                  <div
+                    ref={(element) => {
+                      scrollers.current[pane.editor] = element;
+                    }}
+                    className="h-full overflow-y-auto"
+                  >
+                    {isFocused && find !== null && (
+                      // h-0: the bar floats over the text instead of pushing it down.
+                      <div className="sticky top-3 z-20 flex h-0 items-start justify-end px-4">
+                        <FindBar
+                          editor={editor}
+                          withReplace={find.replace}
+                          focus={find.focus}
+                          query={find.query}
+                          onClose={closeFind}
+                        />
+                      </div>
+                    )}
+                    {/* The text stays centred; an open panel (third column) moves it only when space runs out. */}
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,48rem)_1fr]">
+                      <EditorContent
+                        editor={editors[pane.editor]}
+                        className="col-start-2 min-w-0 px-8 py-12"
+                      />
+                      {isFocused && panel === "outline" && (
+                        <Outline editor={editor} />
+                      )}
+                      {isFocused &&
+                        project !== null &&
+                        path !== null &&
+                        commentRoot !== null &&
+                        panel === "backlinks" && (
+                          <Backlinks
+                            root={commentRoot}
+                            path={path}
+                            entries={project.entries}
+                            open={(file) =>
+                              void run(() => openFromSidebar(file))
+                            }
+                          />
+                        )}
+                      {isFocused &&
+                        commentRoot !== null &&
+                        panel === "comments" && (
+                          <CommentsMargin
+                            key={path}
+                            editor={editor}
+                            root={commentRoot}
+                            path={path ?? ""}
+                            draft={draft}
+                            closeDraft={() => setDraft(null)}
+                            run={run}
+                          />
+                        )}
+                    </div>
+                    {isFocused && project !== null && commentRoot !== null && (
+                      <LinkSuggest
+                        editor={editor}
+                        root={project.root}
+                        entries={project.entries}
+                      />
+                    )}
+                    {isFocused && (
+                      <WikiLinkPreview
+                        editor={editor}
+                        resolve={(name) => {
+                          const targets = linkTargets();
+                          return targets === null
+                            ? null
+                            : resolveLink(targets, name);
+                        }}
+                      />
+                    )}
+                    {isFocused && (
+                      <FormattingMenu
+                        editor={editor}
+                        onComment={
+                          commentRoot === null ? undefined : startComment
+                        }
+                      />
+                    )}
+                  </div>
+                  {panes.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Fechar painel ${i + 1}`}
+                      title="Fechar painel (a aba continua aberta)"
+                      onClick={() => void run(() => closePane(pane.editor))}
+                      className={`absolute top-2 right-3 z-10 ${iconButton}`}
+                    >
+                      <CloseIcon className="size-3.5" />
+                    </button>
+                  )}
+                  {drop !== null && (
+                    <div
+                      data-testid="pane-drop"
+                      className="absolute inset-0 z-30"
+                      onDragOver={overPane}
+                      onDragLeave={() => setPaneDrop(null)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setPaneDrop(null);
+                        dropOnPane(event.dataTransfer, pane.editor, drop.right);
+                      }}
+                    >
+                      <div
+                        className={`pointer-events-none absolute inset-y-2 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-accent/10 text-sm text-ink ${drop.right ? "right-2 w-[30%]" : "inset-x-2"}`}
+                      >
+                        {drop.right ? "Abrir à direita" : "Abrir aqui"}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </Fragment>
+            );
+          })}
         </main>
       </div>
       {!blank && (

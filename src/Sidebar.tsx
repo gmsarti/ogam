@@ -1,4 +1,5 @@
 import { useState, type DragEvent, type MouseEvent } from "react";
+import { FILE_DRAG } from "./tabs";
 import { showMenu, type MenuEntry } from "./context-menu";
 import type { ProjectEntry, Section, SectionKind } from "./documents";
 import {
@@ -319,6 +320,9 @@ export function Sidebar({
       onDragStart: (event: DragEvent) => {
         event.stopPropagation();
         event.dataTransfer.setData("text/plain", entry.path);
+        // Lets a file be dropped on the tab bar or beside the text to open it.
+        if (entry.kind === "file")
+          event.dataTransfer.setData(FILE_DRAG, entry.path);
         event.dataTransfer.effectAllowed = "move";
         setDrag(entry);
       },

@@ -40,6 +40,11 @@ export function toggleWritingMode(view: EditorView, mode: WritingMode): void {
   );
 }
 
+/** Sets the modes in one editor only, to match a choice made in another. */
+export function matchWritingModes(state: EditorState, modes: WritingModes) {
+  return state.tr.setMeta(modesKey, modes).setMeta("addToHistory", false);
+}
+
 /** The scrollTop that puts the caret (viewport coordinates) in the middle of the scroller. */
 export function centeredScrollTop(
   scrollTop: number,
