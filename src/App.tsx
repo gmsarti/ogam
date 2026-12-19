@@ -106,7 +106,7 @@ function within(path: string | null, entry: string): path is string {
 }
 
 const iconButton =
-  "rounded p-1 text-muted hover:bg-line hover:text-ink aria-pressed:text-ink";
+  "rounded p-1 text-muted hover:bg-line hover:text-ink aria-pressed:bg-accent/15 aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-accent/40";
 
 function fileName(path: string | null): string {
   if (path === null) return "Sem título";
@@ -1039,6 +1039,7 @@ function App() {
                 sidebarOpen ? "Ocultar barra lateral" : "Mostrar barra lateral"
               }
               aria-pressed={sidebarOpen}
+              title="Barra lateral (⌘\)"
               onClick={() => setSidebarOpen((open) => !open)}
               className={`${showSidebar ? "ml-auto" : "ml-2"} ${iconButton}`}
             >
@@ -1071,6 +1072,7 @@ function App() {
                 panel === "outline" ? "Ocultar estrutura" : "Mostrar estrutura"
               }
               aria-pressed={panel === "outline"}
+              title="Estrutura"
               onClick={() => togglePanel("outline")}
               className={`ml-auto ${iconButton}`}
             >
@@ -1086,6 +1088,7 @@ function App() {
                   : "Mostrar quem cita este documento"
               }
               aria-pressed={panel === "backlinks"}
+              title="Quem cita este documento"
               onClick={() => togglePanel("backlinks")}
               className={iconButton}
             >
@@ -1101,6 +1104,7 @@ function App() {
                   : "Mostrar comentários"
               }
               aria-pressed={panel === "comments"}
+              title="Comentários"
               onClick={() => togglePanel("comments")}
               className={iconButton}
             >

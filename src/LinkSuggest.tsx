@@ -2,6 +2,7 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ProjectEntry } from "./documents";
 import { files, fuzzyScore, ranked } from "./fuzzy";
+import { Highlight, ItemIcon, SELECTED } from "./Palette";
 import { handleLinkKeys, linkQuery } from "./wiki-links";
 
 /** Typing `[[` lists the project's files; Enter or Tab completes the link. */
@@ -82,12 +83,15 @@ export function LinkSuggest({
           onMouseDown={(event) => event.preventDefault()}
           onMouseMove={() => setSelected({ query: trigger.query, index: i })}
           onClick={() => insert(item.name)}
-          className={`cursor-default truncate rounded px-2 py-1 ${i === active ? "bg-line text-ink" : "text-muted"}`}
+          className={`flex cursor-default items-center gap-2 rounded px-2 py-1 ${i === active ? SELECTED : "text-ink/85"}`}
         >
-          {item.name}
-          {item.folder !== "" && (
-            <span className="ml-2 text-xs text-muted">{item.folder}</span>
-          )}
+          <ItemIcon kind={item.kind} />
+          <span className="truncate">
+            <Highlight text={item.name} query={trigger.query} />
+            {item.folder !== "" && (
+              <span className="ml-2 text-xs text-muted">{item.folder}</span>
+            )}
+          </span>
         </li>
       ))}
     </ul>

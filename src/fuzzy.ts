@@ -4,20 +4,24 @@ function normalize(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-/** Fewest breaks between matched characters, or null if `query` isn't a subsequence of `text`. */
-function breaks(query: string, text: string): number | null {
-  let best: number | null = null;
+/** Start of each matched character with the fewest breaks between them, or null if `query` isn't a subsequence of `text`. */
+function bestMatch(
+  query: string,
+  text: string,
+): { breaks: number; at: number[] } | null {
+  let best: { breaks: number; at: number[] } | null = null;
   // Every start of the first character, so "um" finds the contiguous "um" in "capitulos/um".
   for (let start = text.indexOf(query[0]); start !== -1;) {
-    let at = start;
+    const at = [start];
     let count = 0;
     for (const ch of query.slice(1)) {
-      const next = text.indexOf(ch, at + 1);
+      const last = at[at.length - 1];
+      const next = text.indexOf(ch, last + 1);
       if (next === -1) return best;
-      if (next !== at + 1) count++;
-      at = next;
+      if (next !== last + 1) count++;
+      at.push(next);
     }
-    if (best === null || count < best) best = count;
+    if (best === null || count < best.breaks) best = { breaks: count, at };
     start = text.indexOf(query[0], start + 1);
   }
   return best;
@@ -34,13 +38,29 @@ export function fuzzyScore(
 ): number | null {
   const q = normalize(query).replace(/\s+/g, "");
   if (q === "") return 0;
-  const inName = breaks(q, normalize(name));
-  if (inName !== null) return inName;
-  const inPath = breaks(q, normalize(path));
-  return inPath === null ? null : 1000 + inPath;
+  const inName = bestMatch(q, normalize(name));
+  if (inName !== null) return inName.breaks;
+  const inPath = bestMatch(q, normalize(path));
+  return inPath === null ? null : 1000 + inPath.breaks;
+}
+
+/** Indexes (in `[...text]`) of the characters of `text` that `query` matched. */
+export function matchedChars(query: string, text: string): Set<number> {
+  const q = normalize(query).replace(/\s+/g, "");
+  if (q === "") return new Set();
+  // Each character normalizes on its own, so positions map back to it.
+  let flat = "";
+  const owner: number[] = [];
+  [...text].forEach((ch, i) => {
+    const n = normalize(ch);
+    flat += n;
+    for (let k = 0; k < n.length; k++) owner.push(i);
+  });
+  return new Set(bestMatch(q, flat)?.at.map((pos) => owner[pos]) ?? []);
 }
 
 export interface FileItem {
+  kind: "file" | "image";
   path: string;
   name: string;
   folder: string;
@@ -52,7 +72,12 @@ export function files(entries: ProjectEntry[], root: string): FileItem[] {
     const relative = entry.path.slice(root.length + 1);
     const folder = relative.split(/[\\/]/).slice(0, -1).join("/");
     return [
-      { path: entry.path, name: entry.name.replace(/\.md$/i, ""), folder },
+      {
+        kind: entry.kind,
+        path: entry.path,
+        name: entry.name.replace(/\.md$/i, ""),
+        folder,
+      },
     ];
   });
 }

@@ -1,28 +1,18 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import { IconButton } from "./Button";
+import {
+  BoldIcon,
+  CodeIcon,
+  CommentIcon,
+  ItalicIcon,
+  LinkIcon,
+  ListIcon,
+  QuoteIcon,
+} from "./icons";
 
-type MenuButtonProps = {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-};
-
-function MenuButton({ label, active, onClick, children }: MenuButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      onClick={onClick}
-      className={`rounded px-2 py-1 text-sm hover:bg-line ${active ? "text-accent" : "text-ink"}`}
-    >
-      {children}
-    </button>
-  );
-}
+const tool = "size-7";
 
 type FormattingMenuProps = {
   editor: Editor;
@@ -86,20 +76,24 @@ export function FormattingMenu({ editor, onComment }: FormattingMenuProps) {
         />
       ) : (
         <>
-          <MenuButton
+          <IconButton
             label="Negrito"
-            active={state.bold}
+            shortcut="⌘B"
+            aria-pressed={state.bold}
             onClick={() => editor.chain().focus().toggleBold().run()}
+            className={tool}
           >
-            <b>B</b>
-          </MenuButton>
-          <MenuButton
+            <BoldIcon />
+          </IconButton>
+          <IconButton
             label="Itálico"
-            active={state.italic}
+            shortcut="⌘I"
+            aria-pressed={state.italic}
             onClick={() => editor.chain().focus().toggleItalic().run()}
+            className={tool}
           >
-            <i>I</i>
-          </MenuButton>
+            <ItalicIcon />
+          </IconButton>
           <select
             aria-label="Estilo do bloco"
             value={state.heading}
@@ -111,43 +105,54 @@ export function FormattingMenu({ editor, onComment }: FormattingMenuProps) {
             <option value={2}>Título 2</option>
             <option value={3}>Título 3</option>
           </select>
-          <MenuButton label="Link" active={state.link} onClick={toggleLink}>
-            🔗
-          </MenuButton>
-          <MenuButton
+          <IconButton
+            label="Link"
+            aria-pressed={state.link}
+            onClick={toggleLink}
+            className={tool}
+          >
+            <LinkIcon />
+          </IconButton>
+          <IconButton
             label="Citação"
-            active={state.blockquote}
+            shortcut="⌘⇧B"
+            aria-pressed={state.blockquote}
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
+            className={tool}
           >
-            ❝
-          </MenuButton>
-          <MenuButton
+            <QuoteIcon />
+          </IconButton>
+          <IconButton
             label="Lista"
-            active={state.bulletList}
+            shortcut="⌘⇧8"
+            aria-pressed={state.bulletList}
             onClick={() => editor.chain().focus().toggleBulletList().run()}
+            className={tool}
           >
-            •
-          </MenuButton>
-          <MenuButton
+            <ListIcon />
+          </IconButton>
+          <IconButton
             label="Código"
-            active={state.code}
+            shortcut="⌘E"
+            aria-pressed={state.code}
             onClick={() => editor.chain().focus().toggleCode().run()}
+            className={tool}
           >
-            {"</>"}
-          </MenuButton>
-          <button
-            type="button"
+            <CodeIcon />
+          </IconButton>
+          <IconButton
+            label="Comentar"
+            shortcut="⌘⌥M"
             aria-disabled={onComment === undefined}
-            title={
-              onComment === undefined
-                ? "Comentários só funcionam em arquivos de um projeto aberto"
-                : "Comentar (⌘⌥M)"
-            }
+            {...(onComment === undefined && {
+              title:
+                "Comentários só funcionam em arquivos de um projeto aberto",
+            })}
             onClick={onComment}
-            className={`rounded px-2 py-1 text-sm hover:bg-line ${onComment === undefined ? "text-muted" : "text-ink"}`}
+            className={`size-7 ${onComment === undefined ? "opacity-40" : ""}`}
           >
-            Comentar
-          </button>
+            <CommentIcon />
+          </IconButton>
         </>
       )}
     </BubbleMenu>

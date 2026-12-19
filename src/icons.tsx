@@ -132,6 +132,67 @@ export const ReplaceIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const BoldIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7ZM7 12h7a3.5 3.5 0 0 1 0 7H7Z" />
+  </Icon>
+);
+
+export const ItalicIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M10 5h8M6 19h8M14 5l-4 14" />
+  </Icon>
+);
+
+export const QuoteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 17v-5a5 5 0 0 1 4-5M5 12h4v5H5ZM14 17v-5a5 5 0 0 1 4-5M14 12h4v5h-4Z" />
+  </Icon>
+);
+
+export const ListIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 6h11M9 12h11M9 18h11" />
+    <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth={3} />
+  </Icon>
+);
+
+export const CodeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+  </Icon>
+);
+
+export const CommentIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />
+  </Icon>
+);
+
+// "Aa": match upper and lower case apart.
+export const CaseIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m2.5 18 4.5-12 4.5 12M4.2 14h5.6M20.5 12v6" />
+    <circle cx="17.5" cy="15" r="3" />
+  </Icon>
+);
+
+// "ab" over a bracket: only whole words.
+export const WholeWordIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="7" cy="11" r="2.5" />
+    <circle cx="15.5" cy="11" r="2.5" />
+    <path d="M9.5 8.5v5M13 5v8.5M3 16v3h18v-3" />
+  </Icon>
+);
+
+// A prompt: an action, not a file.
+export const CommandIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m5 7 5 5-5 5M12 17h7" />
+  </Icon>
+);
+
 const KIND_PATHS: Record<SectionKind, ReactNode> = {
   // Calendar page
   diario: (

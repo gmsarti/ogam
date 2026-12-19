@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { fuzzyScore } from "./fuzzy";
+import { fuzzyScore, matchedChars } from "./fuzzy";
 
 test("matches a subsequence ignoring case and accents", () => {
   expect(fuzzyScore("CAPITULO", "Capítulo 1", "livro/Capítulo 1")).toBe(0);
@@ -27,4 +27,18 @@ test("name matches rank before matches across the folder path", () => {
 
 test("ignores spaces in the query", () => {
   expect(fuzzyScore("livro cap", "cap", "livro/cap")).not.toBeNull();
+});
+
+test("marks the matched characters, preferring a contiguous run", () => {
+  expect([...matchedChars("um", "ultimo um")]).toEqual([7, 8]);
+});
+
+test("maps matches through accents back to the original characters", () => {
+  expect([...matchedChars("dia", "Diário")]).toEqual([0, 1, 2]);
+  expect([...matchedChars("rio", "Diário")]).toEqual([3, 4, 5]);
+});
+
+test("marks nothing for an empty query or a match only in the path", () => {
+  expect(matchedChars("", "ideias").size).toBe(0);
+  expect(matchedChars("notid", "ideias").size).toBe(0);
 });
