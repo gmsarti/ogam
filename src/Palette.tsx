@@ -16,6 +16,10 @@ interface PaletteProps {
   openFile: (path: string) => void;
   close: () => void;
   placeholder?: string;
+  /** Heading of the command rows. */
+  group?: string;
+  /** What Enter does, in the footer. */
+  action?: string;
 }
 
 interface Row {
@@ -33,6 +37,8 @@ export function Palette({
   openFile,
   close,
   placeholder = "Buscar arquivos ou comandos…",
+  group = "Comandos",
+  action = "Abrir",
 }: PaletteProps) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -63,7 +69,7 @@ export function Palette({
   const rows: Row[] = [
     ...fileRows,
     ...ranked(commands, (c) => fuzzyScore(query, c.label, c.label)).map(
-      (c) => ({ group: "Comandos", label: c.label, run: c.run }),
+      (c) => ({ group, label: c.label, run: c.run }),
     ),
   ];
   const active = Math.min(selected, rows.length - 1);
@@ -158,7 +164,7 @@ export function Palette({
           ))}
         </ul>
         <div className="border-t border-line px-4 py-2 text-xs text-muted">
-          ↑↓ Navegar · ↵ Abrir · Esc Fechar
+          ↑↓ Navegar · ↵ {action} · Esc Fechar
         </div>
       </div>
     </div>

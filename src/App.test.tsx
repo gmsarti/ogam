@@ -146,11 +146,13 @@ test("New clears the document and forgets the file path", async () => {
   await user.keyboard("{Meta>}n{/Meta}");
 
   await waitFor(() =>
-    expect(
-      within(screen.getByRole("banner")).getByText("Sem título"),
-    ).toBeTruthy(),
+    expect(screen.queryByRole("heading", { name: "Capítulo" })).toBeNull(),
   );
-  expect(screen.queryByRole("heading", { name: "Capítulo" })).toBeNull();
+  // Empty and untitled: no tab and no save status until something is typed.
+  expect(
+    within(screen.getByRole("banner")).queryByText("Sem título"),
+  ).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() => expect(docs.pickSavePath).toHaveBeenCalled());
 });
@@ -419,9 +421,15 @@ test("moving the open file to the trash asks first and clears the editor", async
   await waitFor(() =>
     expect(docs.trashEntry).toHaveBeenCalledWith("/livro", "/livro/ideias.md"),
   );
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("banner")).queryByText("ideias.md"),
+    ).toBeNull(),
+  );
   expect(
-    await within(screen.getByRole("banner")).findByText("Sem título"),
-  ).toBeTruthy();
+    within(screen.getByRole("banner")).queryByText("Sem título"),
+  ).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("creating a file inside a folder opens it", async () => {
@@ -581,9 +589,7 @@ test("the palette runs commands and closes with Esc", async () => {
   const options = within(
     screen.getByRole("listbox", { name: "Resultados" }),
   ).getAllByRole("option");
-  expect(options.map((o) => o.textContent)).toEqual([
-    "Mostrar/ocultar barra lateral",
-  ]);
+  expect(options.map((o) => o.textContent)).toEqual(["Ocultar barra lateral"]);
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("navigation", { name: "Projeto" })).toBeNull();
 
@@ -612,7 +618,7 @@ test("the palette lists recently opened files first", async () => {
   await user.keyboard("{ArrowUp}");
   expect(
     within(screen.getByRole("dialog")).getByRole("option", {
-      name: "Mostrar/ocultar barra lateral",
+      name: "Ocultar barra lateral",
     }).ariaSelected,
   ).toBe("true");
 });
@@ -747,6 +753,12 @@ test("the status bar shows the path and counts words and characters", async () =
   ).toBe("livro/capitulos/um");
   expect(within(status).getByText("4 palavras")).toBeTruthy();
   expect(within(status).getByText("19 caracteres")).toBeTruthy();
+});
+
+test("the status bar counts a single word in the singular", async () => {
+  await openTestFile("Palavra\n");
+  const status = screen.getByRole("contentinfo");
+  expect(within(status).getByText("1 palavra")).toBeTruthy();
 });
 
 test("Cmd+F finds in the file and Cmd+Alt+F replaces all", async () => {
@@ -1101,8 +1113,10 @@ test("the references panel lists files linking here and opens them", async () =>
   await openProjectFile("# Um\n");
 
   await user.keyboard("{Meta>}p{/Meta}");
-  await user.keyboard("Mostrar referências{Enter}");
-  const panel = screen.getByRole("complementary", { name: "Referências" });
+  await user.keyboard("Mostrar quem cita este documento{Enter}");
+  const panel = screen.getByRole("complementary", {
+    name: "Quem cita este documento",
+  });
   expect(docs.backlinks).toHaveBeenCalledWith(
     "/livro",
     "/livro/capitulos/um.md",
@@ -1120,9 +1134,11 @@ test("the references panel lists files linking here and opens them", async () =>
   await waitFor(() =>
     expect(docs.readMarkdown).toHaveBeenLastCalledWith("/livro/ideias.md"),
   );
-  await user.click(screen.getByRole("button", { name: "Ocultar referências" }));
+  await user.click(
+    screen.getByRole("button", { name: "Ocultar quem cita este documento" }),
+  );
   expect(
-    screen.queryByRole("complementary", { name: "Referências" }),
+    screen.queryByRole("complementary", { name: "Quem cita este documento" }),
   ).toBeNull();
 });
 
@@ -1244,13 +1260,21 @@ function captureDiskChanges(): { emit: (paths: string[]) => Promise<void> } {
 test("autosaves a titled document two seconds after the last edit", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = await openTestFile("Texto\n");
+  let finish = () => {};
+  docs.writeMarkdown.mockImplementation(
+    () => new Promise<void>((resolve) => (finish = resolve)),
+  );
   await typeAtEnd(user, " novo");
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  // Calm while autosave is pending: no alert on every key.
+  expect(screen.getByRole("status").textContent).toBe("Editado");
+  expect(screen.queryByLabelText("Alterações não salvas")).toBeNull();
 
   await act(() => vi.advanceTimersByTimeAsync(1900));
   expect(docs.writeMarkdown).not.toHaveBeenCalled();
   await act(() => vi.advanceTimersByTimeAsync(200));
   expect(docs.writeMarkdown).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("status").textContent).toBe("Salvando…");
+  await act(async () => finish());
   expect(docs.writeMarkdown).toHaveBeenCalledWith(
     "/notes/capitulo.md",
     "Texto novo\n",
@@ -1269,7 +1293,15 @@ test("an untitled document is kept as a recovery draft, not written", async () =
 
   expect(docs.writeRecovery).toHaveBeenCalledWith(null, "rascunho\n");
   expect(docs.writeMarkdown).not.toHaveBeenCalled();
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  const status = screen.getByRole("status");
+  expect(within(status).getByText("Ainda não salvo")).toBeTruthy();
+  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
+
+  docs.pickSavePath.mockResolvedValue(null);
+  await user.click(
+    within(status).getByRole("button", { name: "Salvar como…" }),
+  );
+  expect(docs.pickSavePath).toHaveBeenCalled();
 });
 
 test("a failing autosave is reported once, stays dirty and keeps a draft", async () => {
@@ -1287,7 +1319,8 @@ test("a failing autosave is reported once, stays dirty and keeps a draft", async
     "/notes/capitulo.md",
     "Texto ab\n",
   );
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Não salvo");
+  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
   docs.writeMarkdown.mockReset();
 });
 
@@ -1362,7 +1395,7 @@ test("offers to recover a draft on start and saves it to its file", async () => 
   expect(vi.mocked(ask).mock.calls[0][0]).toMatch(
     /^Encontramos um texto não salvo de 18\/12\/2026.*Recuperar\?$/,
   );
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Editado");
 
   await user.keyboard("{Meta>}s{/Meta}");
   await waitFor(() =>
@@ -1448,7 +1481,9 @@ test("a file removed outside keeps its text as an unsaved document", async () =>
   expect(
     within(screen.getByRole("banner")).getByText("Sem título"),
   ).toBeTruthy();
-  expect(screen.getByText("Não salvo")).toBeTruthy();
+  expect(
+    within(screen.getByRole("status")).getByText("Ainda não salvo"),
+  ).toBeTruthy();
 });
 
 test("restores a previous version in one undo step and snapshots on save", async () => {
@@ -1479,7 +1514,7 @@ test("restores a previous version in one undo step and snapshots on save", async
   );
   expect(await screen.findByRole("heading", { name: "Antes" })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByLabelText("Alterações não salvas")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("Editado");
   act(() => {
     editor.commands.undo();
   });
@@ -1525,6 +1560,9 @@ test("tags in the sidebar and the palette filter the tree", async () => {
     screen.getByRole("combobox", { name: "Filtrar por tag" }),
     "rascunho",
   );
+  const picker = screen.getByRole("dialog", { name: "Paleta" });
+  expect(within(picker).getByText("Tags")).toBeTruthy();
+  expect(within(picker).getByText(/↵ Filtrar/)).toBeTruthy();
   await user.keyboard("{Enter}");
   expect(tagButton("#Rascunho 2").getAttribute("aria-pressed")).toBe("true");
   expect(within(sidebar).getByRole("button", { name: "ideias" })).toBeTruthy();

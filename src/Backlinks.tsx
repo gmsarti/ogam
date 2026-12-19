@@ -36,7 +36,7 @@ export function Backlinks({
   const list = found?.path === path ? found.files : null;
   return (
     <aside
-      aria-label="Referências"
+      aria-label="Quem cita este documento"
       className="sticky top-0 max-h-screen w-64 shrink-0 self-start overflow-y-auto py-12 pr-4 text-sm"
     >
       {list?.length === 0 && (

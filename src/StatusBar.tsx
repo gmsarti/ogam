@@ -1,6 +1,7 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { writingModes } from "./writing-modes";
 import { countWords, documentGoal, documentText, useWordsToday } from "./goals";
+import { saveStatus, type SaveState } from "./save-status";
 
 const count = new Intl.NumberFormat("pt-BR");
 
@@ -8,12 +9,15 @@ const count = new Intl.NumberFormat("pt-BR");
 export function StatusBar({
   editor,
   crumbs,
-  dirty,
+  save,
+  saveAs,
   dailyGoal,
 }: {
   editor: Editor;
   crumbs: string[];
-  dirty: boolean;
+  save: SaveState;
+  /** Picks where to write an untitled document. */
+  saveAs: () => void;
   /** Words per day; 0 hides it. */
   dailyGoal: number;
 }) {
@@ -33,6 +37,7 @@ export function StatusBar({
   });
   const words = countWords(text);
   const characters = text.replace(/\n/g, "").length;
+  const status = saveStatus(save);
   return (
     <footer className="flex h-7 shrink-0 items-center gap-2 border-t border-line bg-surface px-3 text-xs text-muted">
       <nav aria-label="Caminho" className="flex min-w-0 items-center gap-1.5">
@@ -48,7 +53,9 @@ export function StatusBar({
         ))}
       </nav>
       <span aria-hidden="true">·</span>
-      <span>{count.format(words)} palavras</span>
+      <span>
+        {count.format(words)} {words === 1 ? "palavra" : "palavras"}
+      </span>
       {goal !== null && (
         <span
           title="Meta do documento"
@@ -66,14 +73,31 @@ export function StatusBar({
         </span>
       )}
       <span aria-hidden="true">·</span>
-      <span>{count.format(characters)} caracteres</span>
+      <span>
+        {count.format(characters)}{" "}
+        {characters === 1 ? "caractere" : "caracteres"}
+      </span>
       <span aria-hidden="true">·</span>
       <span>Markdown</span>
       {focus && <span className="text-accent">Foco</span>}
       {typewriter && <span className="text-accent">Máquina de escrever</span>}
-      <span className={`ml-auto ${dirty ? "text-accent" : ""}`}>
-        {dirty ? "Não salvo" : "Salvo"}
-      </span>
+      {status !== null && (
+        <span
+          role="status"
+          className={`ml-auto flex items-center gap-2 ${status.alert ? "text-accent" : ""}`}
+        >
+          {status.text}
+          {!save.titled && (
+            <button
+              type="button"
+              onClick={saveAs}
+              className="rounded px-1 text-ink hover:bg-line"
+            >
+              Salvar como…
+            </button>
+          )}
+        </span>
+      )}
     </footer>
   );
 }
