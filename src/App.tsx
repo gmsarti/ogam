@@ -883,6 +883,7 @@ function App() {
     ).map(([mode, name]) => ({
       id: mode,
       label: `${writingModes(editor.state)[mode] ? "Desativar" : "Ativar"} ${name}`,
+      shortcut: mode === "focus" ? "⌘⇧↵" : undefined,
       run: () => toggleWritingMode(editor.view, mode),
     })),
     {
