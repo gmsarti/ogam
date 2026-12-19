@@ -1,7 +1,12 @@
 import { Editor } from "@tiptap/react";
 import { afterEach, expect, test } from "vitest";
 import { editorExtensions, toMarkdownFile } from "./markdown-editor";
-import { linkQuery, resolveLink, setLinkTargets } from "./wiki-links";
+import {
+  linkQuery,
+  previewText,
+  resolveLink,
+  setLinkTargets,
+} from "./wiki-links";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -64,4 +69,13 @@ test("the query is the name typed after [[", () => {
   expect(linkQuery(editor.state)).toEqual({ from: 7, query: "Br" });
   editor.commands.insertContent("]] ");
   expect(linkQuery(editor.state)).toBeNull();
+});
+
+test("previewText is the start of the file as plain text", () => {
+  const markdown =
+    "---\ntags: [x]\n---\n\n# Helena\n\nCartógrafa, irmã de **[[Tomás|Tomé]]**.\n\n- Vê o [rio](http://x).\n\n```js\ncode()\n```\nFim.\n";
+  expect(previewText(markdown)).toBe(
+    "Cartógrafa, irmã de Tomé. Vê o rio. Fim.",
+  );
+  expect(previewText("a ".repeat(200), 10)).toBe("a a a a a…");
 });

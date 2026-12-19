@@ -154,3 +154,19 @@ export const WikiLinks = Extension.create({
     ];
   },
 });
+
+/** The start of a linked file as plain text, for the hover preview. */
+export function previewText(markdown: string, limit = 240): string {
+  const text = markdown
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/^```[\s\S]*?^```/gm, "")
+    .replace(/^\s*#[^\n]*\n/, "")
+    .replace(/\[\[([^[\]|\n]+)\|([^[\]\n]*)\]\]/g, "$2")
+    .replace(/\[\[([^[\]\n]+)\]\]/g, "$1")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(?:[-*+]|\d+\.|>|#+)\s+/gm, "")
+    .replace(/[*_~`|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
