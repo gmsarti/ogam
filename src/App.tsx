@@ -84,6 +84,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { updateSettings, useSettings } from "./settings";
 import { Welcome } from "./Welcome";
 import { WikiLinkPreview } from "./WikiLinkPreview";
+import { createSampleProject } from "./sample-project";
 import {
   toggleWritingMode,
   writingModes,
@@ -319,6 +320,12 @@ function App() {
     const note = await createDailyNote(project.root, target, today());
     await load(note);
     await openProject(project.root);
+  }
+
+  // The sample goes in a folder of its own inside the one picked.
+  async function openSample() {
+    const parent = await pickFolder();
+    if (parent !== null) await enterProject(await createSampleProject(parent));
   }
 
   async function openFolder() {
@@ -876,6 +883,7 @@ function App() {
     ).map(([mode, name]) => ({
       id: mode,
       label: `${writingModes(editor.state)[mode] ? "Desativar" : "Ativar"} ${name}`,
+      shortcut: mode === "focus" ? "⌘⇧↵" : undefined,
       run: () => toggleWritingMode(editor.view, mode),
     })),
     {
@@ -1207,6 +1215,7 @@ function App() {
             <Welcome
               recent={recent}
               openFolder={() => void run(openFolder)}
+              openSample={() => void run(openSample)}
               newFile={() => void run(newFile)}
               openFile={() => void run(openFile)}
               openProject={(root) => void run(() => openRecent(root))}
