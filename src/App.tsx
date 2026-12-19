@@ -61,6 +61,7 @@ import { LinkSuggest } from "./LinkSuggest";
 import { selectNextOccurrence } from "./multicursor";
 import { Outline } from "./Outline";
 import { Palette, type PaletteCommand } from "./Palette";
+import { ProjectHome } from "./ProjectHome";
 import { tagList, type Tag } from "./tags";
 import { ProjectSearch } from "./ProjectSearch";
 import { toBrowserUrl } from "./links";
@@ -277,10 +278,27 @@ function App() {
     showProject(await loadProject(root));
   }
 
+  /** Opens a project with its last document, or its home page; `openProject` only refreshes it. */
+  async function enterProject(root: string) {
+    if (within(docPath.current, root)) return openProject(root);
+    if (!(await confirmDiscard())) return;
+    await reopen(await loadProject(root));
+  }
+
+  async function reopen(opened: Project) {
+    const root = opened.root;
+    showProject(opened);
+    const existing = files(opened.entries, root).map((f) => f.path);
+    const last = recentFiles(root).find((f) => existing.includes(f));
+    if (last === undefined) return clearEditor();
+    // An unreadable last document leaves the project open on its home page.
+    await load(last, opened).catch(clearEditor);
+  }
+
   // A recent project that fails to open (moved, deleted) leaves the list.
   async function openRecent(root: string) {
     try {
-      await openProject(root);
+      await enterProject(root);
     } catch (err) {
       forgetProject(root);
       setRecent(recentProjects());
@@ -301,14 +319,15 @@ function App() {
 
   async function openFolder() {
     const picked = await pickFolder();
-    if (picked !== null) await openProject(picked);
+    if (picked !== null) await enterProject(picked);
   }
 
-  async function load(picked: string) {
+  // `opened` for a project shown in this same step, before the `project` state catches up.
+  async function load(picked: string, opened: Project | null = project) {
     const content = await readMarkdown(picked);
     // Before the content, so its images resolve from the new file.
     setImageContext(
-      project !== null && within(picked, project.root) ? project.root : null,
+      opened !== null && within(picked, opened.root) ? opened.root : null,
       picked,
     );
     editor.commands.setContent(fromMarkdownFile(content), {
@@ -323,8 +342,8 @@ function App() {
     setSaveState("idle");
     setDraft(null);
     setPastStart(true);
-    if (project !== null && within(picked, project.root))
-      rememberFile(project.root, picked);
+    if (opened !== null && within(picked, opened.root))
+      rememberFile(opened.root, picked);
   }
 
   function clearEditor() {
@@ -335,6 +354,8 @@ function App() {
     setPath(null);
     setDirty(false);
     setDraft(null);
+    // Back to the start screen, or the project's home page.
+    setPastStart(false);
   }
 
   // Closes the document and the project (asking about unsaved changes).
@@ -343,7 +364,6 @@ function App() {
     clearEditor();
     setProject(null);
     setProjectSearch(null);
-    setPastStart(false);
     localStorage.removeItem(LAST_PROJECT);
   }
 
@@ -373,13 +393,7 @@ function App() {
     dailyNote: (folder) => void run(() => openDailyNote(folder)),
     reveal: (target) => void run(() => revealItemInDir(target)),
     viewImage: (target) => setViewedImage(target),
-    closeProject: () => {
-      void autosave();
-      setProject(null);
-      setProjectSearch(null);
-      setPastStart(false);
-      localStorage.removeItem(LAST_PROJECT);
-    },
+    closeProject: () => void run(goHome),
     setSection: projectAction((root, section: Section) =>
       addSection(root, section),
     ),
@@ -448,7 +462,12 @@ function App() {
   useEffect(() => setImageContext(commentRoot, path), [commentRoot, path]);
 
   const showSidebar = project !== null && sidebarOpen;
-  const showWelcome = project === null && path === null && !pastStart;
+  // No document: the start screen, or inside a project its home page.
+  const blank = path === null && !pastStart;
+  const showWelcome = blank && project === null;
+  const showProjectHome = blank && project !== null;
+  const projectFiles =
+    project === null ? [] : files(project.entries, project.root);
   const save: SaveState = {
     titled: path !== null,
     dirty,
@@ -535,6 +554,7 @@ function App() {
   }
 
   async function saveFile(saveAs: boolean) {
+    if (showProjectHome) return;
     const target =
       saveAs || docPath.current === null
         ? await pickSavePath(project?.root ?? null)
@@ -929,29 +949,30 @@ function App() {
     watchPath(watched).catch((err: unknown) => console.error("watch", err));
   }, [watched]);
 
-  useEffect(() => {
-    readRecovery().then(onRecovery, (err: unknown) =>
-      console.error("recovery", err),
-    );
-    const unlisten = onDiskChange((paths) => onDiskChanged(paths));
-    return () => void unlisten.then((stop) => stop());
-  }, []);
+  const onReopen = useEffectEvent((opened: Project) =>
+    run(() => reopen(opened)),
+  );
 
   useEffect(() => {
     const last = localStorage.getItem(LAST_PROJECT);
-    if (last === null) return;
     // Forgotten so a moved folder doesn't fail on every start; the error is still shown.
-    loadProject(last).then(showProject, async (err: unknown) => {
-      localStorage.removeItem(LAST_PROJECT);
-      setPastStart(false);
-      await message(
-        `Não foi possível reabrir o projeto ${last}: ${String(err)}`,
-        {
-          title: "Ogam",
-          kind: "error",
-        },
-      );
-    });
+    const reopened =
+      last === null
+        ? Promise.resolve()
+        : loadProject(last).then(onReopen, async (err: unknown) => {
+            localStorage.removeItem(LAST_PROJECT);
+            setPastStart(false);
+            await message(
+              `Não foi possível reabrir o projeto ${last}: ${String(err)}`,
+              { title: "Ogam", kind: "error" },
+            );
+          });
+    // After the last document, so it never replaces a recovered draft.
+    void reopened
+      .then(readRecovery)
+      .then(onRecovery, (err: unknown) => console.error("recovery", err));
+    const unlisten = onDiskChange((paths) => onDiskChanged(paths));
+    return () => void unlisten.then((stop) => stop());
   }, []);
 
   const onAppMenu = useEffectEvent(
@@ -1003,9 +1024,9 @@ function App() {
         >
           <button
             type="button"
-            aria-label="Paleta de comandos"
-            title="Buscar arquivos e comandos (⌘P)"
-            onClick={() => setPaletteOpen(true)}
+            aria-label="Página inicial"
+            title="Ir para a página inicial"
+            onClick={() => void run(goHome)}
             className="-ml-1 flex items-center gap-2 rounded-md px-1 py-0.5 hover:bg-line"
           >
             <Logo />
@@ -1043,7 +1064,7 @@ function App() {
               )}
             </span>
           )}
-          {!showWelcome && (
+          {!blank && (
             <button
               type="button"
               aria-label={
@@ -1134,8 +1155,19 @@ function App() {
             />
           </div>
         )}
+        {showProjectHome && (
+          <div className="flex-1 overflow-y-auto">
+            <ProjectHome
+              name={fileName(project.root)}
+              recent={recentFiles(project.root).flatMap(
+                (f) => projectFiles.find((item) => item.path === f) ?? [],
+              )}
+              open={(file) => void run(() => openFromSidebar(file))}
+            />
+          </div>
+        )}
         {/* Hidden, not unmounted: the editor keeps its state behind the start screen. */}
-        <main hidden={showWelcome} className="relative flex-1 overflow-y-auto">
+        <main hidden={blank} className="relative flex-1 overflow-y-auto">
           {find !== null && (
             <div className="sticky top-0 z-20 flex justify-end px-4 pt-3">
               <FindBar
@@ -1189,7 +1221,7 @@ function App() {
           />
         </main>
       </div>
-      {!showWelcome && (
+      {!blank && (
         <StatusBar
           editor={editor}
           crumbs={crumbs}
